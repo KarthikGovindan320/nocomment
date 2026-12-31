@@ -9,20 +9,22 @@ import (
 )
 
 type Options struct {
-	KeepDocstrings bool
-	KeepDirectives bool
-	StripShebangs  bool
-	PreserveLines  bool
-	KeepPatterns   []*regexp.Regexp
+	KeepDocstrings  bool
+	KeepDirectives  bool
+	StripShebangs   bool
+	PreserveLines   bool
+	SanitizeUnicode bool
+	KeepPatterns    []*regexp.Regexp
 }
 
 type Result struct {
-	Output            []byte
-	CommentsRemoved   int
-	DocstringsRemoved int
-	BytesRemoved      int
-	Changed           bool
-	Language          string
+	Output                []byte
+	CommentsRemoved       int
+	DocstringsRemoved     int
+	InvisibleCharsRemoved int
+	BytesRemoved          int
+	Changed               bool
+	Language              string
 }
 
 type SpanKind int
@@ -92,6 +94,67 @@ func registerAll() {
 		Aliases:    []string{"cpp", "cxx", "cc", "c++"},
 		Extensions: []string{".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".ipp", ".tpp"},
 		Strip:      makeCStyleStripper("C++", cStyleConfig{lineSlash: true, blockSlashStar: true, charSingleQuote: true, cppRawStrings: true}),
+	})
+	register(&Language{
+		Name:       "CUDA",
+		Aliases:    []string{"cu", "cuda"},
+		Extensions: []string{".cu", ".cuh"},
+		Strip:      makeCStyleStripper("CUDA", cStyleConfig{lineSlash: true, blockSlashStar: true, charSingleQuote: true, cppRawStrings: true}),
+	})
+	register(&Language{
+		Name:       "Objective-C++",
+		Aliases:    []string{"objc", "objcpp", "mm"},
+		Extensions: []string{".mm"},
+		Strip:      makeCStyleStripper("Objective-C++", cStyleConfig{lineSlash: true, blockSlashStar: true, charSingleQuote: true, cppRawStrings: true}),
+	})
+	register(&Language{
+		Name:       "Objective-C/MATLAB",
+		Aliases:    []string{"matlab", "octave"},
+		Extensions: []string{".m"},
+		Strip:      stripDotM,
+	})
+	register(&Language{
+		Name:       "Groovy/Gradle",
+		Aliases:    []string{"groovy", "gradle"},
+		Extensions: []string{".groovy", ".gradle"},
+		Filenames:  []string{"Jenkinsfile"},
+		Strip:      makeCStyleStripper("Groovy/Gradle", cStyleConfig{lineSlash: true, blockSlashStar: true, singleQuoteString: true, tripleDoubleQuote: true, tripleSingleQuote: true}),
+	})
+	register(&Language{
+		Name:       "Verilog",
+		Aliases:    []string{"verilog", "sv", "systemverilog"},
+		Extensions: []string{".v", ".sv", ".svh", ".vh"},
+		Strip:      makeCStyleStripper("Verilog", cStyleConfig{lineSlash: true, blockSlashStar: true}),
+	})
+	register(&Language{
+		Name:       "Prisma",
+		Aliases:    []string{"prisma"},
+		Extensions: []string{".prisma"},
+		Strip:      makeCStyleStripper("Prisma", cStyleConfig{lineSlash: true}),
+	})
+	register(&Language{
+		Name:       "Gleam",
+		Aliases:    []string{"gleam"},
+		Extensions: []string{".gleam"},
+		Strip:      makeCStyleStripper("Gleam", cStyleConfig{lineSlash: true}),
+	})
+	register(&Language{
+		Name:       "Odin",
+		Aliases:    []string{"odin"},
+		Extensions: []string{".odin"},
+		Strip:      makeCStyleStripper("Odin", cStyleConfig{lineSlash: true, blockSlashStar: true, nestedBlock: true, charSingleQuote: true, backtickRaw: true}),
+	})
+	register(&Language{
+		Name:       "Typst",
+		Aliases:    []string{"typ", "typst"},
+		Extensions: []string{".typ"},
+		Strip:      makeCStyleStripper("Typst", cStyleConfig{lineSlash: true, blockSlashStar: true, nestedBlock: true}),
+	})
+	register(&Language{
+		Name:       "Move/Cairo",
+		Aliases:    []string{"move", "cairo"},
+		Extensions: []string{".move", ".cairo"},
+		Strip:      makeCStyleStripper("Move/Cairo", cStyleConfig{lineSlash: true, blockSlashStar: true, charSingleQuote: true}),
 	})
 	register(&Language{
 		Name:       "Java",
@@ -226,6 +289,52 @@ func registerAll() {
 		Strip:      stripPython,
 	})
 	register(&Language{
+		Name:       "Starlark/Bazel",
+		Aliases:    []string{"bzl", "starlark", "bazel"},
+		Extensions: []string{".bzl", ".star"},
+		Filenames:  []string{"BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel"},
+		Strip:      stripPython,
+	})
+	register(&Language{
+		Name:       "GraphQL",
+		Aliases:    []string{"gql", "graphql"},
+		Extensions: []string{".graphql", ".gql"},
+		Strip:      makeHashStripper("GraphQL", hashConfig{tripleDoubleQuote: true}),
+	})
+	register(&Language{
+		Name:       "Crystal",
+		Aliases:    []string{"cr", "crystal"},
+		Extensions: []string{".cr"},
+		Strip:      makeHashStripper("Crystal", hashConfig{}),
+	})
+	register(&Language{
+		Name:       "Nim",
+		Aliases:    []string{"nim"},
+		Extensions: []string{".nim", ".nims"},
+		Strip:      makeHashStripper("Nim", hashConfig{nimBlock: true, tripleDoubleQuote: true}),
+	})
+	register(&Language{
+		Name:       "Justfile",
+		Aliases:    []string{"just", "justfile"},
+		Extensions: []string{".just"},
+		Filenames:  []string{"justfile", "Justfile", ".justfile"},
+		Strip:      makeHashStripper("Justfile", hashConfig{lineStartOrSpaceHash: true}),
+	})
+	register(&Language{
+		Name:       "Dotenv",
+		Aliases:    []string{"dotenv"},
+		Extensions: []string{".env"},
+		Filenames:  []string{".env"},
+		Strip:      makeHashStripper("Dotenv", hashConfig{lineStartOrSpaceHash: true}),
+	})
+	register(&Language{
+		Name:       "Nginx/Apache",
+		Aliases:    []string{"nginx", "htaccess"},
+		Extensions: []string{".nginx"},
+		Filenames:  []string{"nginx.conf", ".htaccess"},
+		Strip:      makeHashStripper("Nginx/Apache", hashConfig{lineStartOrSpaceHash: true}),
+	})
+	register(&Language{
 		Name:       "Shell",
 		Aliases:    []string{"sh", "bash", "zsh", "shell"},
 		Extensions: []string{".sh", ".bash", ".zsh"},
@@ -333,16 +442,28 @@ func registerAll() {
 		Strip:      makeDashStripper("Haskell", dashConfig{haskellNested: true}),
 	})
 	register(&Language{
+		Name:       "VHDL",
+		Aliases:    []string{"vhdl", "vhd"},
+		Extensions: []string{".vhd", ".vhdl"},
+		Strip:      makeDashStripper("VHDL", dashConfig{}),
+	})
+	register(&Language{
 		Name:       "HTML/XML",
 		Aliases:    []string{"html", "htm", "xml", "svg", "xhtml"},
 		Extensions: []string{".html", ".htm", ".xml", ".svg", ".xhtml"},
-		Strip:      makeMarkupStripper("HTML/XML", true),
+		Strip:      makeMarkupStripper("HTML/XML", true, false),
 	})
 	register(&Language{
 		Name:       "Vue/Svelte",
 		Aliases:    []string{"vue", "svelte"},
 		Extensions: []string{".vue", ".svelte"},
-		Strip:      makeMarkupStripper("Vue/Svelte", true),
+		Strip:      makeMarkupStripper("Vue/Svelte", true, false),
+	})
+	register(&Language{
+		Name:       "Astro",
+		Aliases:    []string{"astro"},
+		Extensions: []string{".astro"},
+		Strip:      makeMarkupStripper("Astro", true, true),
 	})
 	register(&Language{
 		Name:       "Lisp/Clojure",
@@ -351,16 +472,40 @@ func registerAll() {
 		Strip:      makeSemiStripper("Lisp/Clojure"),
 	})
 	register(&Language{
-		Name:       "Erlang/MATLAB",
-		Aliases:    []string{"erl", "erlang", "matlab"},
-		Extensions: []string{".erl", ".hrl", ".m"},
-		Strip:      makePercentStripper("Erlang/MATLAB"),
+		Name:       "Erlang",
+		Aliases:    []string{"erl", "erlang"},
+		Extensions: []string{".erl", ".hrl"},
+		Strip:      makePercentStripper("Erlang"),
+	})
+	register(&Language{
+		Name:       "LaTeX",
+		Aliases:    []string{"tex", "latex", "bib"},
+		Extensions: []string{".tex", ".sty", ".cls", ".bib"},
+		Strip:      makePercentStripper("LaTeX"),
 	})
 	register(&Language{
 		Name:       "OCaml",
 		Aliases:    []string{"ml", "ocaml"},
 		Extensions: []string{".ml", ".mli"},
-		Strip:      makeParenStarStripper("OCaml"),
+		Strip:      makeParenStarStripper("OCaml", false),
+	})
+	register(&Language{
+		Name:       "F#",
+		Aliases:    []string{"fs", "fsharp"},
+		Extensions: []string{".fs", ".fsi", ".fsx"},
+		Strip:      makeParenStarStripper("F#", true),
+	})
+	register(&Language{
+		Name:       "Fortran",
+		Aliases:    []string{"f90", "fortran"},
+		Extensions: []string{".f90", ".f95", ".f03", ".f08"},
+		Strip:      makeBangStripper("Fortran"),
+	})
+	register(&Language{
+		Name:       "Batch",
+		Aliases:    []string{"bat", "cmd", "batch"},
+		Extensions: []string{".bat", ".cmd"},
+		Strip:      makeBatchStripper("Batch"),
 	})
 }
 
@@ -372,6 +517,9 @@ func Lookup(filename string) *Language {
 	if strings.HasPrefix(base, "dockerfile.") {
 		return byName["dockerfile"]
 	}
+	if strings.HasPrefix(base, ".env.") {
+		return byName["dotenv"]
+	}
 	ext := strings.ToLower(filepath.Ext(base))
 	if ext != "" {
 		if lang, ok := byExt[ext]; ok {
@@ -379,6 +527,72 @@ func Lookup(filename string) *Language {
 		}
 	}
 	return nil
+}
+
+// LookupByShebang inspects line 1 (`#!...`) to detect the language of extensionless scripts.
+func LookupByShebang(src []byte) *Language {
+	sbEnd := hasShebang(src)
+	if sbEnd == 0 {
+		return nil
+	}
+	line := strings.TrimSpace(string(src[2:sbEnd]))
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return nil
+	}
+	interp := filepath.Base(fields[0])
+	if interp == "env" {
+		idx := 1
+		// Skip env flags like -S, -i, VAR=val
+		for idx < len(fields) && (strings.HasPrefix(fields[idx], "-") || strings.Contains(fields[idx], "=")) {
+			idx++
+		}
+		if idx >= len(fields) {
+			return nil
+		}
+		interp = filepath.Base(fields[idx])
+	}
+	interp = strings.ToLower(interp)
+
+	switch {
+	case strings.HasPrefix(interp, "python"):
+		return byName["python"]
+	case interp == "sh" || interp == "bash" || interp == "zsh" || interp == "dash" || interp == "ash" || interp == "ksh" || interp == "fish":
+		return byName["shell"]
+	case interp == "node" || interp == "nodejs" || interp == "deno" || interp == "bun":
+		return byName["javascript"]
+	case interp == "tsx" || interp == "ts-node":
+		return byName["typescript"]
+	case strings.HasPrefix(interp, "ruby"):
+		return byName["ruby"]
+	case strings.HasPrefix(interp, "perl"):
+		return byName["perl"]
+	case strings.HasPrefix(interp, "php"):
+		return byName["php"]
+	case strings.HasPrefix(interp, "lua"):
+		return byName["lua"]
+	case interp == "pwsh" || interp == "powershell":
+		return byName["powershell"]
+	case interp == "rscript":
+		return byName["r"]
+	case interp == "elixir":
+		return byName["elixir"]
+	case interp == "julia":
+		return byName["julia"]
+	}
+	return nil
+}
+
+// stripDotM disambiguates Objective-C (.m) from MATLAB/Octave (.m) by inspecting syntax markers.
+func stripDotM(src []byte, opts Options) Result {
+	if bytes.Contains(src, []byte("@interface")) ||
+		bytes.Contains(src, []byte("@implementation")) ||
+		bytes.Contains(src, []byte("@protocol")) ||
+		bytes.Contains(src, []byte("#import")) ||
+		bytes.Contains(src, []byte("#include")) {
+		return makeCStyleStripper("Objective-C", cStyleConfig{lineSlash: true, blockSlashStar: true, charSingleQuote: true})(src, opts)
+	}
+	return makePercentStripper("MATLAB")(src, opts)
 }
 
 func LookupByName(name string) *Language {

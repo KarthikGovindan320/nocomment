@@ -17,6 +17,7 @@ type hashConfig struct {
 	elixirDocs           bool
 	tripleDoubleQuote    bool
 	juliaBlock           bool
+	nimBlock             bool
 	powershellBlock      bool
 	semiLineComment      bool
 }
@@ -143,6 +144,32 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 					continue
 				}
 				if src[i] == '=' && i+1 < n && src[i+1] == '#' {
+					depth--
+					i += 2
+					continue
+				}
+				i++
+			}
+			if !ShouldKeepComment(string(src[start:i]), opts) {
+				spans = append(spans, RemovalSpan{Start: start, End: i, Kind: SpanComment})
+			}
+			atLineStart = false
+			onlyWSOnLine = false
+			continue
+		}
+
+		// Nim nested block comment #[ ... ]#
+		if cfg.nimBlock && c == '#' && i+1 < n && src[i+1] == '[' {
+			start := i
+			i += 2
+			depth := 1
+			for i < n && depth > 0 {
+				if src[i] == '#' && i+1 < n && src[i+1] == '[' {
+					depth++
+					i += 2
+					continue
+				}
+				if src[i] == ']' && i+1 < n && src[i+1] == '#' {
 					depth--
 					i += 2
 					continue

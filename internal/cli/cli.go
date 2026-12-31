@@ -27,6 +27,7 @@ type parsedArgs struct {
 	keepDirectives   bool
 	stripShebangs    bool
 	preserveLines    bool
+	sanitizeUnicode  bool
 	keepPatterns     []string
 	docsMode         string
 	docsDir          string
@@ -67,10 +68,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	stripOpts := stripper.Options{
-		KeepDocstrings: pa.keepDocstrings,
-		KeepDirectives: pa.keepDirectives,
-		StripShebangs:  pa.stripShebangs,
-		PreserveLines:  pa.preserveLines,
+		KeepDocstrings:  pa.keepDocstrings,
+		KeepDirectives:  pa.keepDirectives,
+		StripShebangs:   pa.stripShebangs,
+		PreserveLines:   pa.preserveLines,
+		SanitizeUnicode: pa.sanitizeUnicode,
 	}
 	for _, rawPat := range pa.keepPatterns {
 		re, err := regexp.Compile(rawPat)
@@ -218,6 +220,9 @@ func runStdout(pa parsedArgs, opts stripper.Options, stdin io.Reader, stdout, st
 	} else if filename != "" {
 		lang = stripper.Lookup(filename)
 	}
+	if lang == nil {
+		lang = stripper.LookupByShebang(data)
+	}
 
 	if lang == nil {
 		fmt.Fprintln(stderr, "nocomment: could not detect language; pass --lang <ext> (e.g. --lang py)")
@@ -249,6 +254,9 @@ func renderTextReport(w io.Writer, r *walker.Report, verbose, showDiff, implicit
 				fmt.Fprintf(w, "  %-12s %s (%s: %d comments", tag, e.Path, e.Language, e.CommentsRemoved)
 				if e.DocstringsRemoved > 0 {
 					fmt.Fprintf(w, ", %d docstrings", e.DocstringsRemoved)
+				}
+				if e.InvisibleCharsRemoved > 0 {
+					fmt.Fprintf(w, ", %d invisible chars", e.InvisibleCharsRemoved)
 				}
 				fmt.Fprintf(w, ", -%s)\n", formatBytes(e.BytesRemoved))
 			}
@@ -287,8 +295,12 @@ func renderTextReport(w io.Writer, r *walker.Report, verbose, showDiff, implicit
 		}
 	}
 
-	fmt.Fprintf(w, "%s (%s): scanned %d files, %d modified (%d comments, %d docstrings, -%s)",
-		prefix, r.Target, r.FilesScanned, r.FilesModified, r.CommentsRemoved, r.DocstringsRemoved, formatBytes(r.BytesRemoved))
+	fmt.Fprintf(w, "%s (%s): scanned %d files, %d modified (%d comments, %d docstrings",
+		prefix, r.Target, r.FilesScanned, r.FilesModified, r.CommentsRemoved, r.DocstringsRemoved)
+	if r.InvisibleCharsRemoved > 0 {
+		fmt.Fprintf(w, ", %d invisible chars", r.InvisibleCharsRemoved)
+	}
+	fmt.Fprintf(w, ", -%s)", formatBytes(r.BytesRemoved))
 	if r.DocsRemoved > 0 {
 		fmt.Fprintf(w, ", %d docs removed", r.DocsRemoved)
 	}
@@ -433,6 +445,11 @@ func parseFlags(args []string) (parsedArgs, error) {
 					return pa, err
 				}
 				pa.preserveLines = true
+			case "sanitize-unicode":
+				if err := noVal(); err != nil {
+					return pa, err
+				}
+				pa.sanitizeUnicode = true
 			case "keep-pattern":
 				v, err := nextVal()
 				if err != nil {
@@ -587,6 +604,7 @@ Comment & Docstring Options:
       --keep-pattern <re>    Keep comments matching regex (repeatable)
       --strip-shebangs       Also strip line-1 shebangs (#!...)
       --preserve-lines       Keep original line numbers (replace comments with blank lines)
+      --sanitize-unicode     Strip invisible Unicode tag/bidi/zero-width stego chars
       --lang <name>          Language override for --stdout / stdin (e.g. py, ts, rs, go)
 
 Docs & Non-Code Files (.md, .pdf, agent rules, etc.):

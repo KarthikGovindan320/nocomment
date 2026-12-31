@@ -52,37 +52,39 @@ const (
 )
 
 type FileEntry struct {
-	Path              string     `json:"path"`
-	Action            FileAction `json:"action"`
-	Language          string     `json:"language,omitempty"`
-	DocCategory       string     `json:"doc_category,omitempty"`
-	Destination       string     `json:"destination,omitempty"`
-	CommentsRemoved   int        `json:"comments_removed,omitempty"`
-	DocstringsRemoved int        `json:"docstrings_removed,omitempty"`
-	BytesRemoved      int        `json:"bytes_removed,omitempty"`
-	SkipReason        string     `json:"skip_reason,omitempty"`
-	Diff              string     `json:"diff,omitempty"`
+	Path                  string     `json:"path"`
+	Action                FileAction `json:"action"`
+	Language              string     `json:"language,omitempty"`
+	DocCategory           string     `json:"doc_category,omitempty"`
+	Destination           string     `json:"destination,omitempty"`
+	CommentsRemoved       int        `json:"comments_removed,omitempty"`
+	DocstringsRemoved     int        `json:"docstrings_removed,omitempty"`
+	InvisibleCharsRemoved int        `json:"invisible_chars_removed,omitempty"`
+	BytesRemoved          int        `json:"bytes_removed,omitempty"`
+	SkipReason            string     `json:"skip_reason,omitempty"`
+	Diff                  string     `json:"diff,omitempty"`
 }
 
 type Report struct {
-	Target            string      `json:"target"`
-	Mode              string      `json:"mode"`
-	OutDir            string      `json:"out_dir,omitempty"`
-	DocsMode          string      `json:"docs_mode"`
-	DocsDir           string      `json:"docs_dir,omitempty"`
-	FilesScanned      int         `json:"files_scanned"`
-	FilesModified     int         `json:"files_modified"`
-	FilesUnchanged    int         `json:"files_unchanged"`
-	FilesSkipped      int         `json:"files_skipped"`
-	DocsMatched       int         `json:"docs_matched"`
-	DocsRemoved       int         `json:"docs_removed"`
-	DocsMoved         int         `json:"docs_moved"`
-	CommentsRemoved   int         `json:"comments_removed"`
-	DocstringsRemoved int         `json:"docstrings_removed"`
-	BytesRemoved      int         `json:"bytes_removed"`
-	EmptyDirsPruned   int         `json:"empty_dirs_pruned"`
-	Entries           []FileEntry `json:"entries"`
-	VisitOrder        []string    `json:"-"`
+	Target                string      `json:"target"`
+	Mode                  string      `json:"mode"`
+	OutDir                string      `json:"out_dir,omitempty"`
+	DocsMode              string      `json:"docs_mode"`
+	DocsDir               string      `json:"docs_dir,omitempty"`
+	FilesScanned          int         `json:"files_scanned"`
+	FilesModified         int         `json:"files_modified"`
+	FilesUnchanged        int         `json:"files_unchanged"`
+	FilesSkipped          int         `json:"files_skipped"`
+	DocsMatched           int         `json:"docs_matched"`
+	DocsRemoved           int         `json:"docs_removed"`
+	DocsMoved             int         `json:"docs_moved"`
+	CommentsRemoved       int         `json:"comments_removed"`
+	DocstringsRemoved     int         `json:"docstrings_removed"`
+	InvisibleCharsRemoved int         `json:"invisible_chars_removed,omitempty"`
+	BytesRemoved          int         `json:"bytes_removed"`
+	EmptyDirsPruned       int         `json:"empty_dirs_pruned"`
+	Entries               []FileEntry `json:"entries"`
+	VisitOrder            []string    `json:"-"`
 }
 
 func (r *Report) HasChanges() bool {
@@ -339,11 +341,26 @@ func processFile(
 		return nil
 	}
 
-	// 3. Language lookup.
+	// 3. Language lookup (with shebang fallback for extensionless scripts).
 	lang := stripper.Lookup(relPath)
+	var data []byte
+	var err error
+	if lang == nil && filepath.Ext(relPath) == "" {
+		data, err = os.ReadFile(srcAbs)
+		if err != nil {
+			return fmt.Errorf("read %q: %w", srcAbs, err)
+		}
+		if !stripper.IsBinary(data) {
+			lang = stripper.LookupByShebang(data)
+		}
+	}
 	if lang == nil {
 		if cfg.Mode == WriteOutDir {
-			if err := copyFile(srcAbs, filepath.Join(outAbs, relPath), perm); err != nil {
+			if data != nil {
+				if err := writeFilePreservePerm(filepath.Join(outAbs, relPath), data, perm); err != nil {
+					return err
+				}
+			} else if err := copyFile(srcAbs, filepath.Join(outAbs, relPath), perm); err != nil {
 				return err
 			}
 			report.Entries = append(report.Entries, FileEntry{
@@ -362,9 +379,11 @@ func processFile(
 	}
 
 	// 4. Read file & check for binary data.
-	data, err := os.ReadFile(srcAbs)
-	if err != nil {
-		return fmt.Errorf("read %q: %w", srcAbs, err)
+	if data == nil {
+		data, err = os.ReadFile(srcAbs)
+		if err != nil {
+			return fmt.Errorf("read %q: %w", srcAbs, err)
+		}
 	}
 	if stripper.IsBinary(data) {
 		if cfg.Mode == WriteOutDir {
@@ -401,6 +420,7 @@ func processFile(
 	report.FilesModified++
 	report.CommentsRemoved += res.CommentsRemoved
 	report.DocstringsRemoved += res.DocstringsRemoved
+	report.InvisibleCharsRemoved += res.InvisibleCharsRemoved
 	report.BytesRemoved += res.BytesRemoved
 
 	var diffText string
@@ -421,13 +441,14 @@ func processFile(
 	}
 
 	report.Entries = append(report.Entries, FileEntry{
-		Path:              relSlash,
-		Action:            ActionModified,
-		Language:          lang.Name,
-		CommentsRemoved:   res.CommentsRemoved,
-		DocstringsRemoved: res.DocstringsRemoved,
-		BytesRemoved:      res.BytesRemoved,
-		Diff:              diffText,
+		Path:                  relSlash,
+		Action:                ActionModified,
+		Language:              res.Language,
+		CommentsRemoved:       res.CommentsRemoved,
+		DocstringsRemoved:     res.DocstringsRemoved,
+		InvisibleCharsRemoved: res.InvisibleCharsRemoved,
+		BytesRemoved:          res.BytesRemoved,
+		Diff:                  diffText,
 	})
 	return nil
 }

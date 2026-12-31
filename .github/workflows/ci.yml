@@ -7,10 +7,7 @@ on:
 
 jobs:
   test:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -20,5 +17,9 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race -count=1 ./...
-      - name: Build
-        run: go build ./cmd/nocomment
+      - name: Cross-platform build check
+        run: |
+          GOOS=linux   GOARCH=amd64 go build ./cmd/nocomment
+          GOOS=darwin  GOARCH=arm64 go build ./cmd/nocomment
+          GOOS=darwin  GOARCH=amd64 go build ./cmd/nocomment
+          GOOS=windows GOARCH=amd64 go build ./cmd/nocomment

@@ -365,3 +365,94 @@ func TestPreserveLinesAndKeepPattern(t *testing.T) {
 		t.Fatalf("expected non-matching comment removed:\n%s", resPat.Output)
 	}
 }
+
+func TestShebangDetectionAndNewLanguages(t *testing.T) {
+	// Shebang detection
+	if lang := LookupByShebang([]byte("#!/usr/bin/env python3\n# c\nx=1\n")); lang == nil || lang.Name != "Python" {
+		t.Fatalf("expected Python from shebang, got %v", lang)
+	}
+	if lang := LookupByShebang([]byte("#!/bin/bash\n# c\necho ok\n")); lang == nil || lang.Name != "Shell" {
+		t.Fatalf("expected Shell from shebang, got %v", lang)
+	}
+	if lang := LookupByShebang([]byte("#!/usr/bin/env -S node\n// c\nconsole.log(1)\n")); lang == nil || lang.Name != "JavaScript" {
+		t.Fatalf("expected JavaScript from env -S node shebang, got %v", lang)
+	}
+
+	// Objective-C vs MATLAB .m disambiguation
+	objcSrc := "#import <Foundation/Foundation.h>\n// objc comment\n@interface Foo : NSObject\n@end\n"
+	objcRes := Lookup("Foo.m").Strip([]byte(objcSrc), Options{})
+	if objcRes.Language != "Objective-C" || strings.Contains(string(objcRes.Output), "objc comment") {
+		t.Fatalf("Objective-C .m failed (lang=%s):\n%s", objcRes.Language, objcRes.Output)
+	}
+	matlabSrc := "% matlab comment\nx = 1 + 2; % inline\n"
+	matlabRes := Lookup("calc.m").Strip([]byte(matlabSrc), Options{})
+	if matlabRes.Language != "MATLAB" || strings.Contains(string(matlabRes.Output), "matlab comment") {
+		t.Fatalf("MATLAB .m failed (lang=%s):\n%s", matlabRes.Language, matlabRes.Output)
+	}
+
+	// Astro frontmatter + HTML + script
+	astroSrc := "---\n// frontmatter comment\nconst title = 'Hi';\n---\n<!-- html comment -->\n<h1>{title}</h1>\n<script>// script comment\nconsole.log(1);</script>\n"
+	astroOut := string(Lookup("Page.astro").Strip([]byte(astroSrc), Options{}).Output)
+	for _, bad := range []string{"frontmatter comment", "html comment", "script comment"} {
+		if strings.Contains(astroOut, bad) {
+			t.Fatalf("astro comment %q survived:\n%s", bad, astroOut)
+		}
+	}
+	if !strings.Contains(astroOut, "const title = 'Hi';") || !strings.Contains(astroOut, "<h1>{title}</h1>") {
+		t.Fatalf("astro code corrupted:\n%s", astroOut)
+	}
+
+	// Nim nested #[ #[ ]# ]#
+	nimOut := string(Lookup("app.nim").Strip([]byte("#[ outer #[ inner ]# outer ]#\n# line\necho \"#[ keep ]#\"\n"), Options{}).Output)
+	if strings.Contains(nimOut, "outer") || strings.Contains(nimOut, "# line") || !strings.Contains(nimOut, `"#[ keep ]#"`) {
+		t.Fatalf("nim stripping failed:\n%s", nimOut)
+	}
+
+	// F# // + (* *)
+	fsOut := string(Lookup("prog.fs").Strip([]byte("// line\n(* outer (* inner *) outer *)\nlet x = 1\n"), Options{}).Output)
+	if strings.Contains(fsOut, "line") || strings.Contains(fsOut, "outer") || !strings.Contains(fsOut, "let x = 1") {
+		t.Fatalf("F# stripping failed:\n%s", fsOut)
+	}
+
+	// Batch REM and ::
+	batOut := string(Lookup("build.bat").Strip([]byte("@echo off\nREM secret comment\n:: another comment\necho hello\n"), Options{}).Output)
+	if strings.Contains(batOut, "secret") || strings.Contains(batOut, "another") || !strings.Contains(batOut, "echo hello") {
+		t.Fatalf("Batch stripping failed:\n%s", batOut)
+	}
+
+	// Fortran !
+	f90Out := string(Lookup("sim.f90").Strip([]byte("! header\nprint *, 'hi ! keep'\n"), Options{}).Output)
+	if strings.Contains(f90Out, "header") || !strings.Contains(f90Out, "'hi ! keep'") {
+		t.Fatalf("Fortran stripping failed:\n%s", f90Out)
+	}
+
+	// Dotenv .env.local
+	envOut := string(Lookup(".env.local").Strip([]byte("# comment\nAPI_URL=https://x.io/#frag # trailing\n"), Options{}).Output)
+	if strings.Contains(envOut, "comment") || strings.Contains(envOut, "trailing") || !strings.Contains(envOut, "API_URL=https://x.io/#frag") {
+		t.Fatalf("Dotenv stripping failed:\n%s", envOut)
+	}
+}
+
+func TestSanitizeUnicodeSteganography(t *testing.T) {
+	// Build a file with:
+	// 1. Invisible Unicode Tag characters spelling "IGNORE" (U+E0049, U+E0047, U+E004E, U+E004F, U+E0052, U+E0045)
+	// 2. Trojan Source RLO bidi override (U+202E)
+	// 3. Zero-width space (U+200B)
+	// 4. Legitimate UTF-8 text ("café 日本語") that MUST be preserved
+	tagHidden := "\U000E0049\U000E0047\U000E004E\U000E004F\U000E0052\U000E0045"
+	src := "const label = \"café 日本語" + tagHidden + "\u202e\u200b\";\n"
+
+	lang := Lookup("app.ts")
+	res := lang.Strip([]byte(src), Options{SanitizeUnicode: true})
+
+	if !res.Changed {
+		t.Fatalf("expected Changed=true when invisible stego chars are stripped")
+	}
+	if res.InvisibleCharsRemoved != 8 {
+		t.Fatalf("expected 8 invisible chars removed, got %d", res.InvisibleCharsRemoved)
+	}
+	want := "const label = \"café 日本語\";\n"
+	if string(res.Output) != want {
+		t.Fatalf("unexpected sanitized output:\ngot:  %q\nwant: %q", string(res.Output), want)
+	}
+}

@@ -157,3 +157,26 @@ func TestRejectsOutDirInsideTarget(t *testing.T) {
 		t.Fatalf("expected error when --out is inside target")
 	}
 }
+
+func TestExtensionlessShebangScriptInWalker(t *testing.T) {
+	src := t.TempDir()
+	writeFixture(t, src, "bin/deploy", "#!/usr/bin/env python3\n\"\"\"Hidden doc\"\"\"\n# secret comment\nprint('ok')\n", 0o755)
+
+	rep, err := Run(Config{
+		Target:         src,
+		Mode:           WriteInPlace,
+		DocsMode:       docs.ModeKeep,
+		UseGitignore:   true,
+		DefaultIgnores: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.FilesModified != 1 || rep.CommentsRemoved != 1 || rep.DocstringsRemoved != 1 {
+		t.Fatalf("expected extensionless shebang python script stripped, got %+v", rep)
+	}
+	got, _ := os.ReadFile(filepath.Join(src, "bin/deploy"))
+	if !strings.HasPrefix(string(got), "#!/usr/bin/env python3\n") || strings.Contains(string(got), "Hidden doc") || strings.Contains(string(got), "secret comment") {
+		t.Fatalf("unexpected stripped shebang script:\n%s", got)
+	}
+}

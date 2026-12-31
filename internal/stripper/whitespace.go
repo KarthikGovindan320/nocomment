@@ -7,10 +7,21 @@ import (
 
 func ApplyRemovals(src []byte, spans []RemovalSpan, lang string, opts Options) Result {
 	if len(spans) == 0 {
+		out := src
+		invis := 0
+		if opts.SanitizeUnicode {
+			out, invis = SanitizeUnicode(src)
+		}
+		bytesRemoved := len(src) - len(out)
+		if bytesRemoved < 0 {
+			bytesRemoved = 0
+		}
 		return Result{
-			Output:   src,
-			Changed:  false,
-			Language: lang,
+			Output:                out,
+			InvisibleCharsRemoved: invis,
+			BytesRemoved:          bytesRemoved,
+			Changed:               invis > 0,
+			Language:              lang,
 		}
 	}
 
@@ -42,10 +53,21 @@ func ApplyRemovals(src []byte, spans []RemovalSpan, lang string, opts Options) R
 	}
 
 	if len(merged) == 0 {
+		out := src
+		invis := 0
+		if opts.SanitizeUnicode {
+			out, invis = SanitizeUnicode(src)
+		}
+		bytesRemoved := len(src) - len(out)
+		if bytesRemoved < 0 {
+			bytesRemoved = 0
+		}
 		return Result{
-			Output:   src,
-			Changed:  false,
-			Language: lang,
+			Output:                out,
+			InvisibleCharsRemoved: invis,
+			BytesRemoved:          bytesRemoved,
+			Changed:               invis > 0,
+			Language:              lang,
 		}
 	}
 
@@ -67,18 +89,24 @@ func ApplyRemovals(src []byte, spans []RemovalSpan, lang string, opts Options) R
 		out = applyClean(src, merged)
 	}
 
+	invis := 0
+	if opts.SanitizeUnicode {
+		out, invis = SanitizeUnicode(out)
+	}
+
 	bytesRemoved := len(src) - len(out)
 	if bytesRemoved < 0 {
 		bytesRemoved = 0
 	}
 
 	return Result{
-		Output:            out,
-		CommentsRemoved:   commentsRemoved,
-		DocstringsRemoved: docstringsRemoved,
-		BytesRemoved:      bytesRemoved,
-		Changed:           !bytes.Equal(src, out),
-		Language:          lang,
+		Output:                out,
+		CommentsRemoved:       commentsRemoved,
+		DocstringsRemoved:     docstringsRemoved,
+		InvisibleCharsRemoved: invis,
+		BytesRemoved:          bytesRemoved,
+		Changed:               !bytes.Equal(src, out),
+		Language:              lang,
 	}
 }
 

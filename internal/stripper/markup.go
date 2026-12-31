@@ -5,14 +5,14 @@ import (
 	"strings"
 )
 
-func makeMarkupStripper(lang string, stripEmbedded bool) func([]byte, Options) Result {
+func makeMarkupStripper(lang string, stripEmbedded, astroFrontmatter bool) func([]byte, Options) Result {
 	return func(src []byte, opts Options) Result {
-		spans := scanMarkup(src, stripEmbedded, opts)
+		spans := scanMarkup(src, stripEmbedded, astroFrontmatter, opts)
 		return ApplyRemovals(src, spans, lang, opts)
 	}
 }
 
-func scanMarkup(src []byte, stripEmbedded bool, opts Options) []RemovalSpan {
+func scanMarkup(src []byte, stripEmbedded, astroFrontmatter bool, opts Options) []RemovalSpan {
 	n := len(src)
 	var spans []RemovalSpan
 	i := 0
@@ -28,6 +28,42 @@ func scanMarkup(src []byte, stripEmbedded bool, opts Options) []RemovalSpan {
 		blockSlashStar:    true,
 		singleQuoteString: true,
 		cssURL:            true,
+	}
+
+	// Astro frontmatter: leading --- ... --- block containing TypeScript/JavaScript
+	if astroFrontmatter && bytes.HasPrefix(src, []byte("---")) {
+		firstNL := bytes.IndexByte(src, '\n')
+		if firstNL != -1 && isOnlyHorizontalWS(bytes.TrimRight(src[3:firstNL], "\r")) {
+			fmStart := firstNL + 1
+			j := fmStart
+			for j < n {
+				lineEnd := j
+				for lineEnd < n && src[lineEnd] != '\n' {
+					lineEnd++
+				}
+				trimmed := bytes.TrimRight(src[j:lineEnd], "\r")
+				if bytes.HasPrefix(trimmed, []byte("---")) && isOnlyHorizontalWS(trimmed[3:]) {
+					subSpans := scanCStyle(src[fmStart:j], jsCfg, opts)
+					for _, sp := range subSpans {
+						spans = append(spans, RemovalSpan{
+							Start: fmStart + sp.Start,
+							End:   fmStart + sp.End,
+							Kind:  sp.Kind,
+						})
+					}
+					if lineEnd < n {
+						i = lineEnd + 1
+					} else {
+						i = n
+					}
+					break
+				}
+				if lineEnd >= n {
+					break
+				}
+				j = lineEnd + 1
+			}
+		}
 	}
 
 	for i < n {

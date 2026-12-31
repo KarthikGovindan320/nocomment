@@ -13,6 +13,8 @@ In the era of AI-assisted engineering and automated code audits, comments and pr
 - **Zero third-party dependencies** — pure Go standard library, auditable in minutes.
 - **Lexer-aware, not naive regex** — preserves strings, URLs (`"https://..."`), raw strings, JS/TS template literals & regexes, Rust lifetimes & nested comments, Python f-strings, SQL dollar-quoted strings, shell heredocs, and prevents token gluing (`return/*c*/1` → `return 1`).
 - **Python syntax-safe** — strips module, class, function, and standalone docstrings, automatically inserting `pass` if removing a docstring leaves a block empty.
+- **Shebang auto-detection** — automatically detects extensionless Unix scripts (`#!/usr/bin/env python3`, `#!/bin/bash`, `#!/usr/bin/env node`, etc.).
+- **Anti-steganography (`--sanitize-unicode`)** — strips invisible Unicode Tag prompt injections (`U+E0000`–`U+E007F`), Trojan Source bidi overrides (`U+202A`–`U+202E`, `U+2066`–`U+2069`), Variation Selectors Supplement, and zero-width watermarking characters.
 - **Safe by default** — defaults to `--dry-run`; never mutates files unless you pass `-i`/`--in-place` or `-o`/`--out <dir>`.
 - **Toggleable doc & agent-file purging** — `keep`, `remove`, or `move` (quarantine) `.md`, `.pdf`, `.docx`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, and custom extensions.
 
@@ -40,8 +42,8 @@ nocomment ./some-repo
 # 2. Preview unified diffs before touching anything
 nocomment --diff ./some-repo
 
-# 3. Create a clean copy for AI auditing, moving all docs/reports/agent rules to a quarantine folder
-nocomment ./some-repo -o ./some-repo-clean --docs move --docs-dir ./some-repo-docs
+# 3. Create a clean copy for AI auditing (purging comments, invisible Unicode stego, and moving docs)
+nocomment ./some-repo -o ./some-repo-clean --sanitize-unicode --docs move --docs-dir ./some-repo-docs
 
 # 4. Purge comments, docstrings, and all .md/.pdf/agent files in place
 nocomment -i ./some-repo --docs remove
@@ -84,12 +86,12 @@ Or specify exact extensions with `--doc-ext .md,.pdf,.docx`.
 
 ## Supported Languages
 
-Run `nocomment --languages` for the complete list (45+ languages):
+Run `nocomment --languages` for the complete list (**65+ languages & formats**, plus shebang detection for extensionless scripts):
 
-- **C-family & Systems:** C, C++, Go, Rust (nested `/* */`, raw strings, lifetimes), Zig, C#, Java, Kotlin, Scala, Swift, Dart, GLSL/WGSL
-- **Web & Scripting:** JavaScript, TypeScript, JSX/TSX (`{/* */}`), Python (comments + docstrings + automatic `pass`), PHP, Ruby (`=begin`/`=end`), Perl (POD), Shell/Bash/Zsh (heredocs, `$#`), Elixir (`@doc`/`@moduledoc`), Julia (`#= =#`), PowerShell (`<# #>`), Lua (`--[=[ ]=]`), R
-- **Markup, Styles & Data:** HTML, XML, SVG, Vue, Svelte (including embedded `<script>` and `<style>`), CSS, SCSS, Less, YAML, TOML, JSONC/JSON5, INI/Conf
-- **Infra, Query & Functional:** SQL (`$$...$$`), Dockerfile, Makefile, CMake, Nix, HCL/Terraform, Protobuf, Solidity, Haskell (`{- -}`), OCaml (`(* *)`), Lisp/Clojure/Scheme/Asm, Erlang/MATLAB
+- **C-family & Systems:** C, C++, CUDA, Objective-C / Objective-C++ (with automatic `.m` disambiguation vs MATLAB), Go, Rust (nested `/* */`, raw strings, lifetimes), Zig, Odin, C#, Java, Kotlin, Scala, Swift, Dart, Groovy/Gradle, Verilog/SystemVerilog, VHDL, Fortran, GLSL/WGSL
+- **Web & Scripting:** JavaScript, TypeScript, JSX/TSX (`{/* */}`), Astro (frontmatter + template + embedded `<script>`/`<style>`), Python (comments + docstrings + automatic `pass`), Starlark/Bazel, PHP, Ruby (`=begin`/`=end`), Perl (POD), Shell/Bash/Zsh (heredocs, `$#`), Batch, Elixir (`@doc`/`@moduledoc`), Julia (`#= =#`), Nim (`#[ ]#`), Crystal, Gleam, PowerShell (`<# #>`), Lua (`--[=[ ]=]`), R
+- **Markup, Styles & Data:** HTML, XML, SVG, Vue, Svelte (including embedded `<script>` and `<style>`), CSS, SCSS, Less, GraphQL, Prisma, YAML, TOML, JSONC/JSON5, INI/Conf, Dotenv, LaTeX, Typst
+- **Infra, Query & Functional:** SQL (`$$...$$`), Dockerfile, Makefile, Justfile, CMake, Nix, Nginx/Apache, HCL/Terraform, Protobuf, Solidity, Move/Cairo, Haskell (`{- -}`), OCaml (`(* *)`), F# (`//` + `(* *)`), Lisp/Clojure/Scheme/Asm, Erlang, MATLAB
 
 ## Directives & Escape Hatches
 
