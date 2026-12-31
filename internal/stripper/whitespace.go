@@ -131,13 +131,11 @@ func applyPreserveLines(src []byte, spans []RemovalSpan) []byte {
 			for i := sp.Start; i < sp.End; i++ {
 				if src[i] == '\n' {
 					if sp.Start > 0 && lineStart == sp.Start && src[sp.Start-1] != '\n' {
-						// Trim trailing spaces if this span started on a code line; newline still preserved.
 					}
 					buf.WriteByte('\n')
 					lineStart = i + 1
 				}
 			}
-			// If single-line inline block comment between tokens, prevent token gluing.
 			if lineStart == sp.Start && needsSpaceBetween(src, sp.Start, sp.End) {
 				buf.WriteByte(' ')
 			}
@@ -174,17 +172,14 @@ func applyClean(src []byte, spans []RemovalSpan) []byte {
 			nextLineStart = lineEnd + 1
 		}
 
-		// Advance spanIdx to first span that overlaps [lineStart, nextLineStart).
 		for spanIdx < len(spans) && spans[spanIdx].End <= lineStart {
 			spanIdx++
 		}
 
-		// Fast path: no spans touch this line.
 		if spanIdx >= len(spans) || spans[spanIdx].Start >= nextLineStart {
 			isBlank := isOnlyHorizontalWS(src[lineStart:contentEnd])
 			if isBlank {
 				if prevLineWasDropped && consecutiveBlankLines >= 1 {
-					// Avoid double blank lines created by deleting a comment block.
 					lineStart = nextLineStart
 					continue
 				}
@@ -198,7 +193,6 @@ func applyClean(src []byte, spans []RemovalSpan) []byte {
 			continue
 		}
 
-		// At least one span overlaps this line. Build the stripped line.
 		var lineBuf bytes.Buffer
 		pos := lineStart
 		hadRemoval := false
@@ -226,7 +220,6 @@ func applyClean(src []byte, spans []RemovalSpan) []byte {
 				lineBuf.WriteString("pass")
 				hadPass = true
 			} else if sp.Start >= lineStart && sp.End <= contentEnd {
-				// Inline span wholly within this line: avoid gluing adjacent tokens.
 				if needsSpaceBetween(src, sp.Start, sp.End) {
 					lineBuf.WriteByte(' ')
 				}
@@ -243,13 +236,11 @@ func applyClean(src []byte, spans []RemovalSpan) []byte {
 
 		lineBytes := lineBuf.Bytes()
 		if hadRemoval && !hadPass && isOnlyHorizontalWS(lineBytes) {
-			// Entire line consisted only of comments/docstrings + whitespace -> drop line.
 			prevLineWasDropped = true
 			lineStart = nextLineStart
 			continue
 		}
 
-		// Trim trailing horizontal whitespace left behind by a trailing comment.
 		if hadRemoval {
 			lineBytes = trimRightHorizontalWS(lineBytes)
 		}
@@ -272,7 +263,6 @@ func applyClean(src []byte, spans []RemovalSpan) []byte {
 	}
 
 	res := out.Bytes()
-	// Strip leading blank lines introduced at top of file if the file started with a comment/docstring.
 	if spans[0].Start == 0 || isOnlyHorizontalWS(src[:spans[0].Start]) {
 		res = trimLeadingBlankLines(res)
 	}
@@ -327,7 +317,6 @@ func needsSpaceBetween(src []byte, start, end int) bool {
 	if isIdentOrDigit(prev) && isIdentOrDigit(next) {
 		return true
 	}
-	// Prevent accidentally merging two operators (e.g. a+/*c*/+b -> a++b, / /*c*/ * -> /*).
 	if isOperatorChar(prev) && isOperatorChar(next) {
 		return true
 	}

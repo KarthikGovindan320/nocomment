@@ -162,7 +162,6 @@ func Run(cfg Config) (*Report, error) {
 
 	rootMatcher := ignore.NewMatcher(cfg.DefaultIgnores, cfg.Includes, cfg.Excludes)
 
-	// Single-file target support
 	if !info.IsDir() {
 		rel := filepath.Base(targetAbs)
 		err := processFile(cfg, targetAbs, rel, info.Mode(), rootMatcher, outAbs, docsAbs, report)
@@ -176,7 +175,6 @@ func Run(cfg Config) (*Report, error) {
 	return report, nil
 }
 
-// walkDFS performs an explicit deterministic depth-first search through the directory tree.
 func walkDFS(
 	cfg Config,
 	rootAbs string,
@@ -210,7 +208,6 @@ func walkDFS(
 		}
 		childRelSlash := filepath.ToSlash(childRel)
 
-		// Do not follow symlinks to prevent loops or escaping the target repo.
 		if entry.Type()&os.ModeSymlink != 0 {
 			report.FilesSkipped++
 			report.Entries = append(report.Entries, FileEntry{
@@ -227,7 +224,6 @@ func walkDFS(
 		}
 
 		if isDir {
-			// Depth-first recursion into child directory before visiting next sibling.
 			if err := walkDFS(cfg, rootAbs, childAbs, childRel, dirMatcher, outAbs, docsAbs, report); err != nil {
 				return err
 			}
@@ -279,7 +275,6 @@ func processFile(
 	report.FilesScanned++
 	report.VisitOrder = append(report.VisitOrder, relSlash)
 
-	// 1. Check docs / prose / report / agent-instruction classification first.
 	if matched, category := cfg.DocsClassifier.Match(relSlash); matched {
 		report.DocsMatched++
 		switch cfg.DocsMode {
@@ -290,7 +285,6 @@ func processFile(
 					return fmt.Errorf("remove doc %q: %w", srcAbs, err)
 				}
 			}
-			// In WriteOutDir mode, simply omit the file from outAbs.
 			report.Entries = append(report.Entries, FileEntry{
 				Path:        relSlash,
 				Action:      ActionDocRemove,
@@ -306,7 +300,6 @@ func processFile(
 					return fmt.Errorf("move doc %q -> %q: %w", srcAbs, destAbs, err)
 				}
 			} else if cfg.Mode == WriteOutDir {
-				// In --out mode, never mutate source; copy doc into quarantine dir and omit from outDir.
 				if err := copyFile(srcAbs, destAbs, perm); err != nil {
 					return fmt.Errorf("copy doc %q -> %q: %w", srcAbs, destAbs, err)
 				}
@@ -334,7 +327,6 @@ func processFile(
 		}
 	}
 
-	// 1b. Compiled bytecode artifact decompilation (.class, .pyc) when --decompile-artifacts is enabled.
 	if cfg.DecompileArtifacts {
 		if artKind, ok := roundtrip.IsCompiledArtifact(relPath); ok {
 			outBytes, suffix, backend, err := roundtrip.DecompileArtifact(srcAbs, artKind, cfg.RoundTrip)
@@ -376,7 +368,6 @@ func processFile(
 		}
 	}
 
-	// 2. Include filter check (applies to code files).
 	if !matcher.MatchesInclude(relSlash) {
 		if cfg.Mode == WriteOutDir {
 			if err := copyFile(srcAbs, filepath.Join(outAbs, relPath), perm); err != nil {
@@ -392,7 +383,6 @@ func processFile(
 		return nil
 	}
 
-	// 3. Language lookup (with shebang fallback for extensionless scripts).
 	lang := stripper.Lookup(relPath)
 	var data []byte
 	var err error
@@ -429,7 +419,6 @@ func processFile(
 		return nil
 	}
 
-	// 4. Read file & check for binary data.
 	if data == nil {
 		data, err = os.ReadFile(srcAbs)
 		if err != nil {
@@ -451,7 +440,6 @@ func processFile(
 		return nil
 	}
 
-	// 5. Strip comments & docstrings (via compile/AST round-trip if enabled, otherwise static lexer).
 	var res stripper.Result
 	method := "static"
 	var fallbackReason string
@@ -585,7 +573,6 @@ func moveFile(src, dest string, perm os.FileMode) error {
 	if err := os.Rename(src, dest); err == nil {
 		return nil
 	}
-	// Cross-device fallback: copy then remove.
 	if err := copyFile(src, dest, perm); err != nil {
 		return err
 	}

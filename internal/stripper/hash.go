@@ -66,7 +66,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Ruby =begin ... =end
 		if cfg.rubyBeginEnd && atLineStart && bytes.HasPrefix(src[i:], []byte("=begin")) {
 			after := i + 6
 			if after == n || src[after] == ' ' || src[after] == '\t' || src[after] == '\r' || src[after] == '\n' {
@@ -81,7 +80,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Perl POD: =pod / =head1 / =over / =item / =begin ... =cut
 		if cfg.perlPOD && atLineStart && c == '=' && i+1 < n && isASCIIAlpha(src[i+1]) {
 			start := i
 			i = scanUntilLinePrefix(src, i, []byte("=cut"))
@@ -93,7 +91,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Elixir @doc / @moduledoc / @typedoc (treated as docstrings!)
 		if cfg.elixirDocs && onlyWSOnLine && c == '@' && !opts.KeepDocstrings {
 			if end, ok := tryScanElixirDoc(src, i); ok {
 				if !ShouldKeepComment(string(src[i:end]), opts) {
@@ -112,7 +109,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// PowerShell <# ... #>
 		if cfg.powershellBlock && c == '<' && i+1 < n && src[i+1] == '#' {
 			start := i
 			i += 2
@@ -132,7 +128,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Julia nested block comment #= ... =#
 		if cfg.juliaBlock && c == '#' && i+1 < n && src[i+1] == '=' {
 			start := i
 			i += 2
@@ -158,7 +153,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Nim nested block comment #[ ... ]#
 		if cfg.nimBlock && c == '#' && i+1 < n && src[i+1] == '[' {
 			start := i
 			i += 2
@@ -184,7 +178,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// CMake bracket comment #[[...]] or #[=[...]=]
 		if cfg.cmakeBrackets && c == '#' && i+1 < n && src[i+1] == '[' {
 			if end, ok := tryScanLuaBracket(src, i+1); ok {
 				if !ShouldKeepComment(string(src[i:end]), opts) {
@@ -197,7 +190,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Nix /* ... */ block comments
 		if cfg.blockSlashStar && c == '/' && i+1 < n && src[i+1] == '*' {
 			start := i
 			i += 2
@@ -217,7 +209,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// INI semicolon line comment
 		if cfg.semiLineComment && c == ';' && (onlyWSOnLine || (i > 0 && (src[i-1] == ' ' || src[i-1] == '\t'))) {
 			start := i
 			for i < n && src[i] != '\n' {
@@ -233,18 +224,15 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Hash comment: #
 		if c == '#' {
 			isComment := true
 			if cfg.lineStartOnly && !onlyWSOnLine {
 				isComment = false
 			} else if cfg.yamlMode || cfg.lineStartOrSpaceHash {
-				// In YAML/INI, `#` only starts a comment at line start or after whitespace.
 				if !onlyWSOnLine && i > 0 && src[i-1] != ' ' && src[i-1] != '\t' {
 					isComment = false
 				}
 			} else if cfg.shellMode {
-				// In shell, `#` only starts a comment at start of word (beginning of line or after whitespace/;/|/&/(/`).
 				if !onlyWSOnLine && i > 0 {
 					prev := src[i-1]
 					switch prev {
@@ -255,7 +243,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 					}
 				}
 			} else if cfg.makefileMode {
-				// Escaped \# in Makefile is literal.
 				if i > 0 && src[i-1] == '\\' {
 					isComment = false
 				}
@@ -277,7 +264,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Shell heredoc detection: <<EOF, <<-EOF, <<'EOF', <<"EOF"
 		if cfg.shellMode && c == '<' && i+1 < n && src[i+1] == '<' && (i+2 >= n || src[i+2] != '<') {
 			if delim, nextIdx, ok := parseShellHeredocHeader(src, i); ok {
 				pendingHeredocDelim = delim
@@ -288,7 +274,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Nix indented strings '' ... ''
 		if cfg.nixIndentedStrings && c == '\'' && i+1 < n && src[i+1] == '\'' {
 			i += 2
 			for i < n {
@@ -307,7 +292,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// TOML / Elixir / Julia triple-quoted strings
 		if (cfg.tomlStrings || cfg.tripleDoubleQuote) && c == '"' && i+2 < n && src[i+1] == '"' && src[i+2] == '"' {
 			i += 3
 			for i < n {
@@ -339,7 +323,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Double-quoted strings
 		if c == '"' {
 			i = scanQuotedString(src, i, '"')
 			atLineStart = false
@@ -347,10 +330,8 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Single-quoted strings
 		if c == '\'' {
 			if cfg.tomlStrings || cfg.shellMode || cfg.yamlMode {
-				// Single-quoted literal strings (no backslash escapes in TOML/Shell/YAML; YAML escapes '' by doubling)
 				i++
 				for i < n {
 					if src[i] == '\'' {
@@ -374,7 +355,6 @@ func scanHash(src []byte, cfg hashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Shell backslash escape (e.g. \#)
 		if cfg.shellMode && c == '\\' && i+1 < n {
 			i += 2
 			atLineStart = false
@@ -507,14 +487,12 @@ func tryScanElixirDoc(src []byte, i int) (int, bool) {
 	for j < n && (src[j] == ' ' || src[j] == '\t') {
 		j++
 	}
-	// @doc false
 	if bytes.HasPrefix(src[j:], []byte("false")) {
 		end := j + 5
 		if end == n || isWS(src[end]) {
 			return end, true
 		}
 	}
-	// @doc """ ... """ or @doc ~S""" ... """
 	if j+1 < n && src[j] == '~' && (src[j+1] == 'S' || src[j+1] == 's') {
 		j += 2
 	}

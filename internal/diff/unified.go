@@ -16,16 +16,14 @@ const (
 type editOp struct {
 	kind opKind
 	text string
-	oldN int // 1-based line number in old
-	newN int // 1-based line number in new
+	oldN int
+	newN int
 }
 
-// Unified returns a unified diff with 3 lines of context, or "" if identical.
 func Unified(path string, oldBytes, newBytes []byte) string {
 	oldLines := splitLines(string(oldBytes))
 	newLines := splitLines(string(newBytes))
 
-	// Trim common prefix and suffix to keep LCS table small and fast.
 	prefix := 0
 	for prefix < len(oldLines) && prefix < len(newLines) && oldLines[prefix] == newLines[prefix] {
 		prefix++
@@ -49,7 +47,6 @@ func Unified(path string, oldBytes, newBytes []byte) string {
 	midOld := oldLines[prefix:oldEnd]
 	midNew := newLines[prefix:newEnd]
 
-	// Guard against huge O(N*M) tables on giant generated files.
 	if len(midOld)*len(midNew) > 4_000_000 {
 		for i, l := range midOld {
 			ops = append(ops, editOp{kind: opDelete, text: l, oldN: prefix + i + 1, newN: prefix + 1})

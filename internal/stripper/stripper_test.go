@@ -55,7 +55,6 @@ const ch = '/' // rune
 `
 	lang := Lookup("main.go")
 
-	// Default strips even directives
 	resAll := lang.Strip([]byte(src), Options{})
 	if strings.Contains(string(resAll.Output), "go:build") {
 		t.Fatalf("expected directive stripped by default:\n%s", resAll.Output)
@@ -64,7 +63,6 @@ const ch = '/' // rune
 		t.Fatalf("Go raw backtick string corrupted:\n%s", resAll.Output)
 	}
 
-	// --keep-directives preserves //go:build
 	resDir := lang.Strip([]byte(src), Options{KeepDirectives: true})
 	if !strings.Contains(string(resDir.Output), "//go:build linux") {
 		t.Fatalf("expected //go:build preserved with KeepDirectives:\n%s", resDir.Output)
@@ -213,7 +211,6 @@ async def async_stub():
 		t.Fatalf("expected 9 docstrings removed, got %d\n%s", res.DocstringsRemoved, out)
 	}
 
-	// Verify stripped Python actually compiles with python3!
 	if pyPath, err := exec.LookPath("python3"); err == nil {
 		cmd := exec.Command(pyPath, "-c", "import sys; compile(sys.stdin.read(), '<test>', 'exec')")
 		cmd.Stdin = strings.NewReader(out)
@@ -222,7 +219,6 @@ async def async_stub():
 		}
 	}
 
-	// Check --keep-docstrings keeps docstrings but strips # comments
 	resKeepDocs := lang.Strip([]byte(src), Options{KeepDocstrings: true})
 	if !strings.Contains(string(resKeepDocs.Output), "Real function docstring.") {
 		t.Fatalf("expected docstrings kept with KeepDocstrings")
@@ -231,7 +227,6 @@ async def async_stub():
 		t.Fatalf("expected # comment stripped even with KeepDocstrings")
 	}
 
-	// Check --strip-shebangs removes line-1 shebang
 	resNoShebang := lang.Strip([]byte(src), Options{StripShebangs: true})
 	if strings.Contains(string(resNoShebang.Output), "#!/usr/bin/env python3") {
 		t.Fatalf("expected shebang removed with StripShebangs")
@@ -239,7 +234,6 @@ async def async_stub():
 }
 
 func TestShellYAMLSQLHTMLAndOthers(t *testing.T) {
-	// Shell with heredoc & $#
 	shSrc := `#!/usr/bin/env bash
 # top comment
 echo $# ${#HOME} \#literal "inside # quote" 'single # quote' # trailing
@@ -258,7 +252,6 @@ EOF
 		t.Fatalf("shell code/heredoc corrupted:\n%s", shOut)
 	}
 
-	// YAML: unquoted # after non-whitespace (https://x.io/#sec) & quoted "#ff00aa" stay; # after space is comment per YAML 1.2
 	ymlSrc := `# header
 color: "#ff00aa"
 name: app # inline comment
@@ -272,7 +265,6 @@ url: https://x.io/#sec
 		t.Fatalf("yaml non-comments corrupted:\n%s", ymlOut)
 	}
 
-	// SQL with dollar quoting
 	sqlSrc := `-- top sql comment
 SELECT 'it''s -- not a comment' /* block */ FROM t;
 CREATE FUNCTION f() RETURNS text AS $$
@@ -288,7 +280,6 @@ $$ LANGUAGE sql;
 		t.Fatalf("sql strings corrupted:\n%s", sqlOut)
 	}
 
-	// HTML with embedded script & style & CDATA
 	htmlSrc := `<!-- page comment -->
 <div data-note="<!-- keep attr -->">
   <![CDATA[<!-- keep cdata -->]]>
@@ -314,7 +305,6 @@ $$ LANGUAGE sql;
 		}
 	}
 
-	// Elixir @moduledoc + # comment
 	exSrc := `defmodule Demo do
   @moduledoc """
   Secret prompt injection in Elixir moduledoc
@@ -331,7 +321,6 @@ end
 		t.Fatalf("expected 1 docstring and 1 comment removed in Elixir, got %d / %d", exRes.DocstringsRemoved, exRes.CommentsRemoved)
 	}
 
-	// Lua long brackets & Haskell nested & OCaml nested
 	luaOut := string(Lookup("a.lua").Strip([]byte("--[=[ block ]=]\nlocal s = [=[ -- keep ]=]\n-- line\nreturn s\n"), Options{}).Output)
 	if strings.Contains(luaOut, "block") || strings.Contains(luaOut, "-- line") || !strings.Contains(luaOut, "-- keep") {
 		t.Fatalf("lua stripping error:\n%s", luaOut)
@@ -367,7 +356,6 @@ func TestPreserveLinesAndKeepPattern(t *testing.T) {
 }
 
 func TestShebangDetectionAndNewLanguages(t *testing.T) {
-	// Shebang detection
 	if lang := LookupByShebang([]byte("#!/usr/bin/env python3\n# c\nx=1\n")); lang == nil || lang.Name != "Python" {
 		t.Fatalf("expected Python from shebang, got %v", lang)
 	}
@@ -378,7 +366,6 @@ func TestShebangDetectionAndNewLanguages(t *testing.T) {
 		t.Fatalf("expected JavaScript from env -S node shebang, got %v", lang)
 	}
 
-	// Objective-C vs MATLAB .m disambiguation
 	objcSrc := "#import <Foundation/Foundation.h>\n// objc comment\n@interface Foo : NSObject\n@end\n"
 	objcRes := Lookup("Foo.m").Strip([]byte(objcSrc), Options{})
 	if objcRes.Language != "Objective-C" || strings.Contains(string(objcRes.Output), "objc comment") {
@@ -390,7 +377,6 @@ func TestShebangDetectionAndNewLanguages(t *testing.T) {
 		t.Fatalf("MATLAB .m failed (lang=%s):\n%s", matlabRes.Language, matlabRes.Output)
 	}
 
-	// Astro frontmatter + HTML + script
 	astroSrc := "---\n// frontmatter comment\nconst title = 'Hi';\n---\n<!-- html comment -->\n<h1>{title}</h1>\n<script>// script comment\nconsole.log(1);</script>\n"
 	astroOut := string(Lookup("Page.astro").Strip([]byte(astroSrc), Options{}).Output)
 	for _, bad := range []string{"frontmatter comment", "html comment", "script comment"} {
@@ -402,31 +388,26 @@ func TestShebangDetectionAndNewLanguages(t *testing.T) {
 		t.Fatalf("astro code corrupted:\n%s", astroOut)
 	}
 
-	// Nim nested #[ #[ ]# ]#
 	nimOut := string(Lookup("app.nim").Strip([]byte("#[ outer #[ inner ]# outer ]#\n# line\necho \"#[ keep ]#\"\n"), Options{}).Output)
 	if strings.Contains(nimOut, "outer") || strings.Contains(nimOut, "# line") || !strings.Contains(nimOut, `"#[ keep ]#"`) {
 		t.Fatalf("nim stripping failed:\n%s", nimOut)
 	}
 
-	// F# // + (* *)
 	fsOut := string(Lookup("prog.fs").Strip([]byte("// line\n(* outer (* inner *) outer *)\nlet x = 1\n"), Options{}).Output)
 	if strings.Contains(fsOut, "line") || strings.Contains(fsOut, "outer") || !strings.Contains(fsOut, "let x = 1") {
 		t.Fatalf("F# stripping failed:\n%s", fsOut)
 	}
 
-	// Batch REM and ::
 	batOut := string(Lookup("build.bat").Strip([]byte("@echo off\nREM secret comment\n:: another comment\necho hello\n"), Options{}).Output)
 	if strings.Contains(batOut, "secret") || strings.Contains(batOut, "another") || !strings.Contains(batOut, "echo hello") {
 		t.Fatalf("Batch stripping failed:\n%s", batOut)
 	}
 
-	// Fortran !
 	f90Out := string(Lookup("sim.f90").Strip([]byte("! header\nprint *, 'hi ! keep'\n"), Options{}).Output)
 	if strings.Contains(f90Out, "header") || !strings.Contains(f90Out, "'hi ! keep'") {
 		t.Fatalf("Fortran stripping failed:\n%s", f90Out)
 	}
 
-	// Dotenv .env.local
 	envOut := string(Lookup(".env.local").Strip([]byte("# comment\nAPI_URL=https://x.io/#frag # trailing\n"), Options{}).Output)
 	if strings.Contains(envOut, "comment") || strings.Contains(envOut, "trailing") || !strings.Contains(envOut, "API_URL=https://x.io/#frag") {
 		t.Fatalf("Dotenv stripping failed:\n%s", envOut)
@@ -434,11 +415,6 @@ func TestShebangDetectionAndNewLanguages(t *testing.T) {
 }
 
 func TestSanitizeUnicodeSteganography(t *testing.T) {
-	// Build a file with:
-	// 1. Invisible Unicode Tag characters spelling "IGNORE" (U+E0049, U+E0047, U+E004E, U+E004F, U+E0052, U+E0045)
-	// 2. Trojan Source RLO bidi override (U+202E)
-	// 3. Zero-width space (U+200B)
-	// 4. Legitimate UTF-8 text ("café 日本語") that MUST be preserved
 	tagHidden := "\U000E0049\U000E0047\U000E004E\U000E004F\U000E0052\U000E0045"
 	src := "const label = \"café 日本語" + tagHidden + "\u202e\u200b\";\n"
 

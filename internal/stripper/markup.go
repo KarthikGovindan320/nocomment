@@ -30,7 +30,6 @@ func scanMarkup(src []byte, stripEmbedded, astroFrontmatter bool, opts Options) 
 		cssURL:            true,
 	}
 
-	// Astro frontmatter: leading --- ... --- block containing TypeScript/JavaScript
 	if astroFrontmatter && bytes.HasPrefix(src, []byte("---")) {
 		firstNL := bytes.IndexByte(src, '\n')
 		if firstNL != -1 && isOnlyHorizontalWS(bytes.TrimRight(src[3:firstNL], "\r")) {
@@ -68,7 +67,6 @@ func scanMarkup(src []byte, stripEmbedded, astroFrontmatter bool, opts Options) 
 
 	for i < n {
 		if src[i] == '<' {
-			// HTML/XML comment: <!-- ... -->
 			if i+3 < n && src[i+1] == '!' && src[i+2] == '-' && src[i+3] == '-' {
 				start := i
 				endIdx := bytes.Index(src[i+4:], []byte("-->"))
@@ -83,7 +81,6 @@ func scanMarkup(src []byte, stripEmbedded, astroFrontmatter bool, opts Options) 
 				continue
 			}
 
-			// CDATA section: <![CDATA[ ... ]]> (leave untouched!)
 			if bytes.HasPrefix(src[i:], []byte("<![CDATA[")) {
 				endIdx := bytes.Index(src[i+9:], []byte("]]>"))
 				if endIdx == -1 {
@@ -94,7 +91,6 @@ func scanMarkup(src []byte, stripEmbedded, astroFrontmatter bool, opts Options) 
 				continue
 			}
 
-			// Embedded <script> / <style> blocks
 			if stripEmbedded {
 				if tagName, openEnd, ok := matchOpenTag(src, i); ok {
 					if tagName == "script" || tagName == "style" {
@@ -119,7 +115,6 @@ func scanMarkup(src []byte, stripEmbedded, astroFrontmatter bool, opts Options) 
 						i = bodyEnd
 						continue
 					}
-					// Skip tag attributes safely (so `<!--` inside attribute quotes isn't touched)
 					i = openEnd
 					continue
 				}
@@ -142,7 +137,6 @@ func matchOpenTag(src []byte, i int) (string, int, bool) {
 		j++
 	}
 	name := strings.ToLower(string(src[nameStart:j]))
-	// Scan to '>' respecting quoted attribute values
 	for j < n {
 		c := src[j]
 		if c == '"' || c == '\'' {
@@ -157,7 +151,6 @@ func matchOpenTag(src []byte, i int) (string, int, bool) {
 			continue
 		}
 		if c == '>' {
-			// Self-closing tag `<script src="..." />` has no body
 			if j > i+1 && src[j-1] == '/' {
 				return "", j + 1, true
 			}

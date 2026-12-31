@@ -72,7 +72,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 	for i < n {
 		c := src[i]
 
-		// Handle template literal continuation when closing '}' matches '${'
 		if cfg.jsTemplateLiterals && c == '}' && len(tplStack) > 0 {
 			if tplStack[len(tplStack)-1] == 0 {
 				tplStack = tplStack[:len(tplStack)-1]
@@ -92,7 +91,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// JSX comment: {/* ... */}
 		if cfg.jsxComments && c == '{' && (prevNonWS == '>' && !prevWasArrow || prevWasJSXComment) {
 			if end, commentText, ok := tryMatchJSXComment(src, i); ok {
 				if !ShouldKeepComment(commentText, opts) {
@@ -108,13 +106,11 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			tplStack[len(tplStack)-1]++
 		}
 
-		// Whitespace
 		if isWS(c) {
 			i++
 			continue
 		}
 
-		// Line comment: //
 		if cfg.lineSlash && c == '/' && i+1 < n && src[i+1] == '/' {
 			start := i
 			i += 2
@@ -131,7 +127,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Block comment: /* ... */
 		if cfg.blockSlashStar && c == '/' && i+1 < n && src[i+1] == '*' {
 			start := i
 			i += 2
@@ -155,10 +150,8 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Hash line comment (PHP, HCL)
 		if cfg.lineHash && c == '#' {
 			if cfg.phpAttributes && i+1 < n && src[i+1] == '[' {
-				// PHP 8 attribute #[...]
 				i += 2
 				prevNonWS = '['
 				prevWasArrow = false
@@ -180,7 +173,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Zig multiline string literal: \\...
 		if cfg.zigMultilineString && c == '\\' && i+1 < n && src[i+1] == '\\' {
 			i += 2
 			for i < n && src[i] != '\n' {
@@ -193,7 +185,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// CSS url(...) unquoted URL protection
 		if cfg.cssURL && (c == 'u' || c == 'U') && (i == 0 || !isIdentOrDigit(src[i-1])) {
 			if end, ok := tryScanCSSURL(src, i); ok {
 				i = end
@@ -204,7 +195,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Rust raw string: r"...", r#"..."#, br#"..."#, cr#"..."#
 		if cfg.rustRawStrings && (c == 'r' || c == 'b' || c == 'c') && (i == 0 || !isIdentOrDigit(src[i-1])) {
 			if end, ok := tryScanRustRawString(src, i); ok {
 				i = end
@@ -216,7 +206,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// C++ raw string: R"delim(...)delim"
 		if cfg.cppRawStrings && c == 'R' && i+1 < n && src[i+1] == '"' {
 			if end, ok := tryScanCPPRawString(src, i); ok {
 				i = end
@@ -228,7 +217,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Swift extended string: #"..."#, ##"""..."""##
 		if cfg.swiftExtendedStrings && c == '#' {
 			if end, ok := tryScanSwiftExtendedString(src, i); ok {
 				i = end
@@ -240,7 +228,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// C# verbatim string: @"..."
 		if cfg.csharpVerbatim && c == '@' && i+1 < n && src[i+1] == '"' {
 			i += 2
 			for i < n {
@@ -261,7 +248,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Dart raw strings: r'...' / r"..." / r'''...''' / r"""..."""
 		if cfg.pyRawPrefix && c == 'r' && i+1 < n && (src[i+1] == '"' || src[i+1] == '\'') && (i == 0 || !isIdentOrDigit(src[i-1])) {
 			q := src[i+1]
 			if i+3 < n && src[i+2] == q && src[i+3] == q {
@@ -289,7 +275,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// PHP heredoc / nowdoc: <<<LABEL or <<<'LABEL' or <<<"LABEL"
 		if cfg.phpHeredoc && c == '<' && i+2 < n && src[i+1] == '<' && src[i+2] == '<' {
 			if end, ok := tryScanPHPHeredoc(src, i); ok {
 				i = end
@@ -300,9 +285,7 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Triple double-quoted string (Java, C#, Kotlin, Scala, Swift, Dart)
 		if cfg.tripleDoubleQuote && c == '"' && i+2 < n && src[i+1] == '"' && src[i+2] == '"' {
-			// Count consecutive opening quotes (C# supports 3+ quotes raw string literals)
 			qCount := 0
 			for i+qCount < n && src[i+qCount] == '"' {
 				qCount++
@@ -336,7 +319,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Triple single-quoted string (Dart)
 		if cfg.tripleSingleQuote && c == '\'' && i+2 < n && src[i+1] == '\'' && src[i+2] == '\'' {
 			i += 3
 			for i < n {
@@ -357,7 +339,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Double-quoted string
 		if c == '"' {
 			i = scanQuotedString(src, i, '"')
 			canRegex = false
@@ -367,7 +348,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Single-quoted string or char literal or Rust lifetime
 		if c == '\'' {
 			if cfg.rustLifetimes {
 				if end, ok := tryScanRustCharLiteral(src, i); ok {
@@ -378,7 +358,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 					prevWasJSXComment = false
 					continue
 				}
-				// Rust lifetime like 'a or 'static
 				i++
 				prevNonWS = '\''
 				prevWasArrow = false
@@ -395,7 +374,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Go backtick raw string
 		if cfg.backtickRaw && c == '`' {
 			i++
 			for i < n && src[i] != '`' {
@@ -411,7 +389,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// JS/TS template literal
 		if cfg.jsTemplateLiterals && c == '`' {
 			i = scanJSTemplateChunk(src, i+1, &tplStack)
 			canRegex = false
@@ -421,7 +398,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// JS/TS regex literal
 		if cfg.jsRegexLiterals && c == '/' && canRegex {
 			if end, ok := tryScanJSRegex(src, i); ok {
 				i = end
@@ -433,7 +409,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Track identifiers for JS regex context
 		if isIdentStart(c) {
 			start := i
 			i++
@@ -450,7 +425,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Numbers
 		if c >= '0' && c <= '9' {
 			i++
 			for i < n && (isIdentOrDigit(src[i]) || src[i] == '.') {
@@ -463,7 +437,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Track => arrow for JSX comment heuristic
 		if c == '=' && i+1 < n && src[i+1] == '>' {
 			i += 2
 			canRegex = true
@@ -473,7 +446,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// ++ and -- preserve canRegex as false
 		if (c == '+' && i+1 < n && src[i+1] == '+') || (c == '-' && i+1 < n && src[i+1] == '-') {
 			i += 2
 			canRegex = false
@@ -483,7 +455,6 @@ func scanCStyle(src []byte, cfg cStyleConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Punctuation / operators
 		switch c {
 		case ')', ']':
 			canRegex = false
@@ -505,7 +476,7 @@ func isIdentStart(c byte) bool {
 
 func scanQuotedString(src []byte, i int, quote byte) int {
 	n := len(src)
-	i++ // skip opening quote
+	i++
 	for i < n {
 		if src[i] == '\\' {
 			i += 2
@@ -515,7 +486,6 @@ func scanQuotedString(src []byte, i int, quote byte) int {
 			return i + 1
 		}
 		if src[i] == '\n' {
-			// Unterminated single-line string; stop safely.
 			return i
 		}
 		i++
@@ -570,7 +540,6 @@ func tryScanJSRegex(src []byte, i int) (int, bool) {
 		}
 		if c == '/' && !inClass {
 			j++
-			// Consume regex flags (g, i, m, s, u, v, y, d)
 			for j < n && ((src[j] >= 'a' && src[j] <= 'z') || (src[j] >= 'A' && src[j] <= 'Z')) {
 				j++
 			}
@@ -676,7 +645,7 @@ func tryScanRustCharLiteral(src []byte, i int) (int, bool) {
 
 func tryScanCPPRawString(src []byte, i int) (int, bool) {
 	n := len(src)
-	j := i + 2 // after R"
+	j := i + 2
 	delimStart := j
 	for j < n && src[j] != '(' && src[j] != '\n' && !isWS(src[j]) && src[j] != ')' && src[j] != '\\' {
 		j++
@@ -685,7 +654,7 @@ func tryScanCPPRawString(src []byte, i int) (int, bool) {
 		return i, false
 	}
 	delim := src[delimStart:j]
-	j++ // after '('
+	j++
 	closing := append([]byte{')'}, delim...)
 	closing = append(closing, '"')
 	idx := bytes.Index(src[j:], closing)
@@ -808,7 +777,7 @@ func tryScanPHPHeredoc(src []byte, i int) (int, bool) {
 	if j >= n || src[j] != '\n' {
 		return i, false
 	}
-	j++ // start of heredoc body
+	j++
 	for j < n {
 		lineStart := j
 		lineEnd := j

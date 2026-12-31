@@ -529,7 +529,6 @@ func Lookup(filename string) *Language {
 	return nil
 }
 
-// LookupByShebang inspects line 1 (`#!...`) to detect the language of extensionless scripts.
 func LookupByShebang(src []byte) *Language {
 	sbEnd := hasShebang(src)
 	if sbEnd == 0 {
@@ -543,7 +542,6 @@ func LookupByShebang(src []byte) *Language {
 	interp := filepath.Base(fields[0])
 	if interp == "env" {
 		idx := 1
-		// Skip env flags like -S, -i, VAR=val
 		for idx < len(fields) && (strings.HasPrefix(fields[idx], "-") || strings.Contains(fields[idx], "=")) {
 			idx++
 		}
@@ -583,7 +581,6 @@ func LookupByShebang(src []byte) *Language {
 	return nil
 }
 
-// stripDotM disambiguates Objective-C (.m) from MATLAB/Octave (.m) by inspecting syntax markers.
 func stripDotM(src []byte, opts Options) Result {
 	if bytes.Contains(src, []byte("@interface")) ||
 		bytes.Contains(src, []byte("@implementation")) ||

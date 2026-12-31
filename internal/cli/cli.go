@@ -119,7 +119,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// Validate mutually exclusive write modes
 	if pa.inPlace && pa.outDir != "" {
 		fmt.Fprintln(stderr, "nocomment: --in-place and --out cannot be used together")
 		return 2
@@ -450,7 +449,6 @@ func splitCSV(s string) []string {
 	return out
 }
 
-// parseFlags parses GNU/POSIX flags freely interleaved with positional paths.
 func parseFlags(args []string) (parsedArgs, error) {
 	var pa parsedArgs
 	stopFlags := false
@@ -466,7 +464,6 @@ func parseFlags(args []string) (parsedArgs, error) {
 			continue
 		}
 
-		// Long flag (--flag or --flag=value)
 		if strings.HasPrefix(arg, "--") {
 			name := arg[2:]
 			val := ""
@@ -693,7 +690,6 @@ func parseFlags(args []string) (parsedArgs, error) {
 			continue
 		}
 
-		// Short flags (-i, -n, -v, -q, -o <dir>, -h, -V, or combined like -iv)
 		shorts := arg[1:]
 		for j := 0; j < len(shorts); j++ {
 			ch := shorts[j]

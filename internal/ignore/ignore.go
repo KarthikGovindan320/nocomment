@@ -40,7 +40,7 @@ var DefaultIgnoredDirs = map[string]bool{
 }
 
 type rule struct {
-	baseDir  string // relative slash path from root where .gitignore lives ("" for root)
+	baseDir  string
 	negated  bool
 	dirOnly  bool
 	anchored bool
@@ -71,8 +71,6 @@ func NewMatcher(useDefaultIgnores bool, includes, excludes []string) *Matcher {
 	return m
 }
 
-// Clone returns a shallow-copied Matcher with its own rule slice so DFS recursion
-// can push scoped .gitignore rules cleanly without leaking to sibling branches.
 func (m *Matcher) Clone() *Matcher {
 	rulesCopy := make([]rule, len(m.rules))
 	copy(rulesCopy, m.rules)
@@ -98,7 +96,6 @@ func (m *Matcher) LoadGitignore(dirAbsPath, relSlashDir string) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		// Trim unescaped trailing spaces
 		line = trimTrailingUnescapedSpaces(line)
 		if line == "" {
 			continue

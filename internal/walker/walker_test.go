@@ -23,13 +23,10 @@ func writeFixture(t *testing.T, root, rel, content string, mode os.FileMode) {
 
 func TestDFSOrderAndGitignoreProtection(t *testing.T) {
 	root := t.TempDir()
-	// Create nested structure where DFS visits a/sub/deep.py BEFORE b.py
 	writeFixture(t, root, "a/sub/deep.py", "# c1\nx = 1\n", 0o644)
 	writeFixture(t, root, "a/z.py", "# c2\ny = 2\n", 0o644)
 	writeFixture(t, root, "b.py", "# c3\nz = 3\n", 0o644)
-	// .git must always be ignored even with UseGitignore=false, DefaultIgnores=false
 	writeFixture(t, root, ".git/config.py", "# should never be touched\n", 0o644)
-	// .gitignore ignored file
 	writeFixture(t, root, ".gitignore", "ignored.py\nbuild_custom/\n", 0o644)
 	writeFixture(t, root, "ignored.py", "# ignored\n", 0o644)
 	writeFixture(t, root, "build_custom/gen.py", "# ignored dir\n", 0o644)
@@ -45,7 +42,6 @@ func TestDFSOrderAndGitignoreProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Expected DFS visit order: .gitignore, a/sub/deep.py, a/z.py, b.py
 	wantOrder := []string{".gitignore", "a/sub/deep.py", "a/z.py", "b.py"}
 	if !reflect.DeepEqual(rep.VisitOrder, wantOrder) {
 		t.Fatalf("unexpected DFS visit order:\ngot:  %v\nwant: %v", rep.VisitOrder, wantOrder)
@@ -83,7 +79,6 @@ func TestOutModeWithDocsQuarantineDoesNotMutateSource(t *testing.T) {
 		t.Fatalf("unexpected report counts: modified=%d docsMoved=%d", rep.FilesModified, rep.DocsMoved)
 	}
 
-	// Source files must be 100% untouched!
 	origPy, _ := os.ReadFile(filepath.Join(src, "app.py"))
 	if !strings.Contains(string(origPy), "# comment") {
 		t.Fatalf("source app.py was mutated in --out mode!")
@@ -92,7 +87,6 @@ func TestOutModeWithDocsQuarantineDoesNotMutateSource(t *testing.T) {
 		t.Fatalf("source README.md was removed in --out mode!")
 	}
 
-	// Output dir has stripped code, preserves permissions, and does NOT contain moved docs.
 	cleanPy, err := os.ReadFile(filepath.Join(out, "app.py"))
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +102,6 @@ func TestOutModeWithDocsQuarantineDoesNotMutateSource(t *testing.T) {
 		t.Fatalf("README.md should not exist in out dir")
 	}
 
-	// Quarantine dir has all 4 docs preserving relative hierarchy!
 	for _, rel := range []string{"README.md", "reports/audit.pdf", "CLAUDE.md", ".cursorrules"} {
 		if _, err := os.Stat(filepath.Join(qdir, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("expected quarantined doc %q: %v", rel, err)

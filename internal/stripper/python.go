@@ -17,7 +17,7 @@ type pyTok struct {
 	kind       pyTokKind
 	start      int
 	end        int
-	indent     int // indentation of the line where this token starts
+	indent     int
 	isDocCand  bool
 	parenDepth int
 }
@@ -26,10 +26,8 @@ func stripPython(src []byte, opts Options) Result {
 	tokens := lexPython(src)
 	var spans []RemovalSpan
 
-	// Line 1 shebang check
 	sbEnd := hasShebang(src)
 
-	// Collect comment spans first
 	for _, tok := range tokens {
 		if tok.kind == pyTokComment {
 			if sbEnd > 0 && tok.start == 0 {
@@ -63,13 +61,11 @@ func lexPython(src []byte) []pyTok {
 	for i < n {
 		c := src[i]
 
-		// Horizontal whitespace
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
 			continue
 		}
 
-		// Backslash line continuation
 		if c == '\\' {
 			j := i + 1
 			if j < n && src[j] == '\r' {
@@ -84,7 +80,6 @@ func lexPython(src []byte) []pyTok {
 			continue
 		}
 
-		// Newline
 		if c == '\n' {
 			if parenDepth == 0 {
 				tokens = append(tokens, pyTok{kind: pyTokNewline, start: i, end: i + 1, indent: lineIndent, parenDepth: 0})
@@ -95,7 +90,6 @@ func lexPython(src []byte) []pyTok {
 			continue
 		}
 
-		// Comment
 		if c == '#' {
 			start := i
 			for i < n && src[i] != '\n' {
@@ -109,7 +103,6 @@ func lexPython(src []byte) []pyTok {
 			continue
 		}
 
-		// Parentheses / brackets / braces
 		if c == '(' || c == '[' || c == '{' {
 			tokens = append(tokens, pyTok{kind: pyTokOther, start: i, end: i + 1, indent: lineIndent, parenDepth: parenDepth})
 			parenDepth++
@@ -136,7 +129,6 @@ func lexPython(src []byte) []pyTok {
 			continue
 		}
 
-		// String literal (with optional prefix r, u, b, f, rb, br, rf, fr)
 		if end, isDocCand, ok := tryScanPythonString(src, i); ok {
 			tokens = append(tokens, pyTok{
 				kind:       pyTokString,
@@ -146,7 +138,6 @@ func lexPython(src []byte) []pyTok {
 				isDocCand:  isDocCand,
 				parenDepth: parenDepth,
 			})
-			// Update lineStart/lineIndent if multiline string crossed newlines
 			for k := i; k < end; k++ {
 				if src[k] == '\n' {
 					lineStart = k + 1
@@ -157,7 +148,6 @@ func lexPython(src []byte) []pyTok {
 			continue
 		}
 
-		// Identifier / keyword
 		if isIdentStart(c) {
 			start := i
 			i++
@@ -168,7 +158,6 @@ func lexPython(src []byte) []pyTok {
 			continue
 		}
 
-		// Other single char / number / operator
 		start := i
 		i++
 		tokens = append(tokens, pyTok{kind: pyTokOther, start: start, end: i, indent: lineIndent, parenDepth: parenDepth})
@@ -195,7 +184,6 @@ func tryScanPythonString(src []byte, i int) (int, bool, bool) {
 	n := len(src)
 	j := i
 	prefixEnd := j
-	// Up to 2 ASCII prefix letters (r, u, b, f)
 	for prefixEnd < n && prefixEnd-j < 2 {
 		ch := src[prefixEnd]
 		if ch == 'r' || ch == 'R' || ch == 'u' || ch == 'U' || ch == 'b' || ch == 'B' || ch == 'f' || ch == 'F' {
@@ -207,8 +195,6 @@ func tryScanPythonString(src []byte, i int) (int, bool, bool) {
 	if prefixEnd >= n || (src[prefixEnd] != '"' && src[prefixEnd] != '\'') {
 		return i, false, false
 	}
-	// Make sure prefix wasn't part of a longer identifier (caller already checks identifiers after strings,
-	// and we only call tryScanPythonString at token boundaries, so prefix is valid if combination is valid).
 	prefix := strings.ToLower(string(src[j:prefixEnd]))
 	if !isValidPythonStringPrefix(prefix) {
 		return i, false, false
@@ -263,7 +249,6 @@ func isValidPythonStringPrefix(p string) bool {
 	return false
 }
 
-// scanPythonFStringBody scans an f-string respecting nested {...} expressions (including nested strings/braces).
 func scanPythonFStringBody(src []byte, k int, quote byte, triple bool) int {
 	n := len(src)
 	for k < n {
@@ -276,7 +261,6 @@ func scanPythonFStringBody(src []byte, k int, quote byte, triple bool) int {
 				k += 2
 				continue
 			}
-			// Scan expression until matching '}'
 			k++
 			depth := 1
 			for k < n && depth > 0 {
@@ -328,16 +312,15 @@ func scanPythonFStringBody(src []byte, k int, quote byte, triple bool) int {
 type pySimpleStmt struct {
 	tokens        []pyTok
 	indent        int
-	isInlineSuite bool // preceded immediately by ':' on the same logical line (e.g. `def f(): "doc"`)
-	afterColon    bool // immediately follows a compound header ending with ':' on a previous line
-	headerIndent  int  // indent of the compound header if afterColon
+	isInlineSuite bool
+	afterColon    bool
+	headerIndent  int
 	isDocStmt     bool
 	spanStart     int
 	spanEnd       int
 }
 
 func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpan {
-	// Filter out comments to analyze statement structure cleanly.
 	code := make([]pyTok, 0, len(tokens))
 	for _, t := range tokens {
 		if t.kind != pyTokComment {
@@ -345,7 +328,6 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 		}
 	}
 
-	// Split into logical lines (at pyTokNewline).
 	var lines [][]pyTok
 	var cur []pyTok
 	for _, t := range code {
@@ -362,7 +344,6 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 		lines = append(lines, cur)
 	}
 
-	// Parse each logical line into one or more simple statements (handling `header: inline_stmt; stmt2`).
 	var stmts []pySimpleStmt
 	prevEndedWithColon := false
 	prevHeaderIndent := -1
@@ -370,11 +351,9 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 	for _, line := range lines {
 		lineIndent := line[0].indent
 
-		// Check if line starts with a compound header ending in ':' at parenDepth == 0.
 		colonIdx := findSuiteColon(src, line)
 		if colonIdx != -1 {
 			if colonIdx == len(line)-1 {
-				// Standard multi-line compound header: `def foo():`
 				stmts = append(stmts, pySimpleStmt{
 					tokens: line,
 					indent: lineIndent,
@@ -383,7 +362,6 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 				prevHeaderIndent = lineIndent
 				continue
 			}
-			// Inline suite: `def foo(): """doc"""` or `def foo(): """doc"""; return 1`
 			header := line[:colonIdx+1]
 			stmts = append(stmts, pySimpleStmt{
 				tokens: header,
@@ -403,7 +381,6 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 			continue
 		}
 
-		// Normal line (may have semicolon-separated simple statements).
 		parts := splitBySemi(line)
 		for idx, part := range parts {
 			if len(part) == 0 {
@@ -416,17 +393,13 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 		prevHeaderIndent = -1
 	}
 
-	// Determine which doc statements need `pass` to keep the suite syntactically valid.
 	var spans []RemovalSpan
 	for i := 0; i < len(stmts); i++ {
 		if !stmts[i].isDocStmt {
 			continue
 		}
 
-		// Check inline suite case: `def f(): """doc"""`
 		if stmts[i].isInlineSuite {
-			// Check if any OTHER non-doc statement exists in this inline suite (same header).
-			// Inline suite statements follow the header consecutively with isInlineSuite == true.
 			suiteStart := i
 			for suiteStart > 0 && stmts[suiteStart-1].isInlineSuite {
 				suiteStart--
@@ -452,7 +425,6 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 			continue
 		}
 
-		// Check indented suite right after a compound header (`afterColon == true`)
 		if stmts[i].afterColon && stmts[i].indent > stmts[i].headerIndent {
 			suiteIndent := stmts[i].indent
 			hasRealStmt := false
@@ -468,7 +440,6 @@ func findPythonDocstrings(src []byte, tokens []pyTok, opts Options) []RemovalSpa
 				lastDocIdx = j
 			}
 			if !hasRealStmt {
-				// Entire suite consisted only of docstrings! Emit SpanDocstring for earlier ones and SpanDocstringNeedPass for the last one.
 				for j := i; j <= lastDocIdx; j++ {
 					kind := SpanDocstring
 					if j == lastDocIdx {
@@ -505,8 +476,6 @@ func buildSimpleStmt(src []byte, toks []pyTok, indent int, isInline, afterColon 
 	if allDocStrings {
 		spanStart := toks[0].start
 		spanEnd := toks[len(toks)-1].end
-		// If followed by a semicolon on the same line (e.g. `def f(): "doc"; return 1`),
-		// consume the trailing semicolon and spaces so we don't leave invalid `: ; return 1`.
 		k := spanEnd
 		for k < len(src) && (src[k] == ' ' || src[k] == '\t') {
 			k++
@@ -533,7 +502,6 @@ var pyCompoundKeywords = map[string]bool{
 	"finally": true, "match": true, "case": true, "async": true,
 }
 
-// findSuiteColon returns the index of the suite-introducing ':' on a compound statement header line, or -1.
 func findSuiteColon(src []byte, line []pyTok) int {
 	if len(line) == 0 || line[0].kind != pyTokOther {
 		return -1

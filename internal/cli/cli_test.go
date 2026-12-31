@@ -21,14 +21,12 @@ func TestCLIStdoutPipeAndCheckMode(t *testing.T) {
 		t.Fatalf("unexpected stdout: %q", stdout.String())
 	}
 
-	// Create a temp repo and test --check, --json, --diff, and -i
 	dir := t.TempDir()
 	pyPath := filepath.Join(dir, "app.py")
 	if err := os.WriteFile(pyPath, []byte("# comment\nx = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	// --check should exit 1 before purge
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{"--check", "--diff", dir}, nil, &stdout, &stderr)
@@ -39,7 +37,6 @@ func TestCLIStdoutPipeAndCheckMode(t *testing.T) {
 		t.Fatalf("expected unified diff output:\n%s", stdout.String())
 	}
 
-	// -i --json should purge in place and emit valid JSON report
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{dir, "-i", "--json"}, nil, &stdout, &stderr)
@@ -54,7 +51,6 @@ func TestCLIStdoutPipeAndCheckMode(t *testing.T) {
 		t.Fatalf("unexpected JSON report stats: %+v", rep)
 	}
 
-	// --check should now exit 0!
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{"--check", dir}, nil, &stdout, &stderr)
@@ -83,7 +79,6 @@ func TestCLIRoundTripToggleAndOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Enabled with --roundtrip -> uses roundtrip:go-ast and canonicalizes whitespace
 	outRT := filepath.Join(t.TempDir(), "out-rt")
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"--roundtrip", "--json", "-o", outRT, dir}, nil, &stdout, &stderr)
@@ -102,7 +97,6 @@ func TestCLIRoundTripToggleAndOverride(t *testing.T) {
 		t.Fatalf("expected canonical gofmt output in --roundtrip mode:\n%s", rtCode)
 	}
 
-	// Disabled with --roundtrip --no-roundtrip -> falls back to static lexer
 	outStatic := filepath.Join(t.TempDir(), "out-static")
 	stdout.Reset()
 	stderr.Reset()

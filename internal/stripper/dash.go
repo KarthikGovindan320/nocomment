@@ -38,11 +38,7 @@ func scanDash(src []byte, cfg dashConfig, opts Options) []RemovalSpan {
 	for i < n {
 		c := src[i]
 
-		// Lua long bracket comment --[=[ ... ]=] or line comment --
 		if c == '-' && i+1 < n && src[i+1] == '-' {
-			// In Haskell, `--` followed immediately by another symbol like `-->` or `--|` is an operator unless
-			// it's `---...` or `-- ` or `--\n` or `--|` (Haddock). Actually Haddock `-- |` or `-- ^` is a doc comment!
-			// Any `--` followed by non-symbol or `-` is a Haskell comment.
 			if cfg.luaLongBrackets && i+2 < n && src[i+2] == '[' {
 				if end, ok := tryScanLuaBracket(src, i+2); ok {
 					if !ShouldKeepComment(string(src[i:end]), opts) {
@@ -67,7 +63,6 @@ func scanDash(src []byte, cfg dashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// SQL /* ... */
 		if cfg.blockSlashStar && c == '/' && i+1 < n && src[i+1] == '*' {
 			start := i
 			i += 2
@@ -85,7 +80,6 @@ func scanDash(src []byte, cfg dashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Haskell nested {- ... -}
 		if cfg.haskellNested && c == '{' && i+1 < n && src[i+1] == '-' {
 			start := i
 			i += 2
@@ -109,7 +103,6 @@ func scanDash(src []byte, cfg dashConfig, opts Options) []RemovalSpan {
 			continue
 		}
 
-		// Lua long bracket string [=[ ... ]=]
 		if cfg.luaLongBrackets && c == '[' {
 			if end, ok := tryScanLuaBracket(src, i); ok {
 				i = end
@@ -117,7 +110,6 @@ func scanDash(src []byte, cfg dashConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// PostgreSQL dollar-quoted string $$...$$ or $tag$...$tag$
 		if cfg.sqlDollarQuote && c == '$' {
 			if end, ok := tryScanSQLDollarString(src, i); ok {
 				i = end
@@ -125,10 +117,8 @@ func scanDash(src []byte, cfg dashConfig, opts Options) []RemovalSpan {
 			}
 		}
 
-		// Strings
 		if c == '\'' {
 			if cfg.sqlDollarQuote {
-				// SQL single-quoted string with '' escape
 				i++
 				for i < n {
 					if src[i] == '\'' {

@@ -26,7 +26,6 @@ func makeSemiStripper(lang string) func([]byte, Options) Result {
 				i = scanQuotedString(src, i, '"')
 				continue
 			}
-			// Escaped char literal like \; or #\;
 			if c == '\\' && i+1 < n {
 				i += 2
 				continue
@@ -201,7 +200,6 @@ func makeBatchStripper(lang string) func([]byte, Options) Result {
 			for j < contentEnd && (src[j] == ' ' || src[j] == '\t') {
 				j++
 			}
-			// Optional leading '@' (e.g. `@rem ...`)
 			k := j
 			if k < contentEnd && src[k] == '@' {
 				k++

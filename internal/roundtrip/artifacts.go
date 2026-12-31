@@ -38,15 +38,11 @@ dis.dis(cleaned, file=buf)
 sys.stdout.write(buf.getvalue())
 `
 
-// DecompileArtifact decompiles or disassembles a compiled bytecode artifact (.class or .pyc)
-// into comment-free text for auditing.
-// Returns (outputBytes, outputExtSuffix, backendTag, err).
 func DecompileArtifact(absPath string, kind string, opts Options) ([]byte, string, string, error) {
 	switch kind {
 	case "class":
 		decKind, decCmd, err := resolveJavaDecompiler(opts.JavaDecompiler)
 		if err != nil {
-			// For .class artifacts, allow automatic javap -c -p fallback so it works out of the box with JDK!
 			if javapPath, jErr := exec.LookPath("javap"); jErr == nil {
 				decKind = decJavap
 				decCmd = javapPath

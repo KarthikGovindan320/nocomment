@@ -132,7 +132,6 @@ func NewClassifier(groups []string, customExts []string) (*Classifier, error) {
 	return c, nil
 }
 
-// Match returns (matched, category) for a file's relative POSIX path.
 func (c *Classifier) Match(relSlashPath string) (bool, string) {
 	lowerPath := strings.ToLower(relSlashPath)
 	base := strings.ToLower(filepath.Base(relSlashPath))
@@ -150,7 +149,6 @@ func (c *Classifier) Match(relSlashPath string) (bool, string) {
 
 	ext := strings.ToLower(filepath.Ext(base))
 	if ext != "" && c.exts[ext] {
-		// Never accidentally treat CMakeLists.txt as a prose doc file!
 		if base == "cmakelists.txt" || base == "requirements.txt" || base == "constraints.txt" || base == "robots.txt" {
 			return false, ""
 		}

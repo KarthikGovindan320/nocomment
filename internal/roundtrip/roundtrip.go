@@ -10,16 +10,16 @@ import (
 type Options struct {
 	Enabled        bool
 	Strict         bool
-	Langs          map[string]bool // empty = all supported round-trip languages
-	JavaDecompiler string          // optional: "cfr", "vineflower", "jadx", "javap", or custom cmd/jar
-	JavaClasspath  string          // optional: -cp passed to javac
+	Langs          map[string]bool
+	JavaDecompiler string
+	JavaClasspath  string
 	KeepDocstrings bool
 	StripShebangs  bool
 }
 
 type Result struct {
 	Output  []byte
-	Backend string // e.g. "roundtrip:go-ast", "roundtrip:python-ast", "roundtrip:javac+cfr"
+	Backend string
 }
 
 type BackendStatus struct {
@@ -62,9 +62,6 @@ func ParseLangFilter(csv string) (map[string]bool, error) {
 	return out, nil
 }
 
-// Try attempts compiler/AST/bytecode round-trip reconstruction for a source file.
-// Returns (result, attempted, err).
-// If attempted == false, this language has no round-trip backend (or was excluded by --roundtrip-langs).
 func Try(filename string, langName string, src []byte, opts Options) (Result, bool, error) {
 	if !opts.Enabled {
 		return Result{}, false, nil
@@ -103,11 +100,9 @@ func Try(filename string, langName string, src []byte, opts Options) (Result, bo
 	return Result{}, false, nil
 }
 
-// DetectBackends reports availability of all compiler/AST/decompiler backends on this machine.
 func DetectBackends(javaDecompiler string) []BackendStatus {
 	var statuses []BackendStatus
 
-	// Go: built-in stdlib go/parser + go/format
 	statuses = append(statuses, BackendStatus{
 		Language: "Go",
 		Backend:  "go/parser + go/format (built-in)",
@@ -115,7 +110,6 @@ func DetectBackends(javaDecompiler string) []BackendStatus {
 		Detail:   "zero external tools required; strips all comments and canonicalizes formatting",
 	})
 
-	// Python: python3 -I ast.parse/ast.unparse
 	if pyPath, err := exec.LookPath("python3"); err == nil {
 		statuses = append(statuses, BackendStatus{
 			Language: "Python",
@@ -132,7 +126,6 @@ func DetectBackends(javaDecompiler string) []BackendStatus {
 		})
 	}
 
-	// Java: javac -g:none -proc:none + decompiler
 	javacPath, javacErr := exec.LookPath("javac")
 	decName, decDetail, decReady := detectJavaDecompiler(javaDecompiler)
 	if javacErr == nil && decReady {
@@ -162,7 +155,6 @@ func DetectBackends(javaDecompiler string) []BackendStatus {
 		})
 	}
 
-	// JS/TS: esbuild or node+typescript
 	if esPath, err := exec.LookPath("esbuild"); err == nil {
 		statuses = append(statuses, BackendStatus{
 			Language: "JS/TS",
@@ -189,8 +181,6 @@ func DetectBackends(javaDecompiler string) []BackendStatus {
 	return statuses
 }
 
-// IsCompiledArtifact returns true if the file is a supported compiled bytecode artifact
-// (.class or .pyc) for --decompile-artifacts.
 func IsCompiledArtifact(filename string) (string, bool) {
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".class":

@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// pythonASTScript runs under `python3 -I` (isolated mode).
-// It ONLY parses the AST (never executes target code), strips docstrings/standalone string
-// statements (inserting `pass` if a body becomes empty), and prints canonical source via ast.unparse.
 const pythonASTScript = `
 import ast, sys
 

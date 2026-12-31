@@ -54,7 +54,6 @@ func resolveJavaDecompiler(spec string) (javaDecompilerKind, string, error) {
 		}
 	}
 
-	// Auto-detect source-level Java decompilers (never silently fall back to bytecode javap unless explicitly requested)
 	if p, err := exec.LookPath("vineflower"); err == nil {
 		return decVineflower, p, nil
 	}
@@ -90,9 +89,6 @@ func detectJavaDecompiler(spec string) (string, string, bool) {
 	return "", "not found", false
 }
 
-// roundTripJava compiles Java source with `javac -g:none -proc:none` (stripping all comments,
-// local variable names, and debug tables, while blocking annotation processor execution!)
-// and reconstructs code via the configured/detected decompiler.
 func roundTripJava(filename string, src []byte, opts Options) (Result, error) {
 	javacPath, err := exec.LookPath("javac")
 	if err != nil {
@@ -127,7 +123,6 @@ func roundTripJava(filename string, src []byte, opts Options) (Result, error) {
 		return Result{}, err
 	}
 
-	// -g:none strips all debug tables & local variable names; -proc:none disables annotation processors for safety.
 	javacArgs := []string{"-g:none", "-proc:none", "-d", classesDir}
 	if opts.JavaClasspath != "" {
 		javacArgs = append(javacArgs, "-cp", opts.JavaClasspath)
@@ -145,7 +140,6 @@ func roundTripJava(filename string, src []byte, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("javac failed: %s", msg)
 	}
 
-	// Find generated top-level .class file(s)
 	var classFiles []string
 	err = filepath.WalkDir(classesDir, func(p string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -164,7 +158,6 @@ func roundTripJava(filename string, src []byte, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("javac produced no .class files")
 	}
 
-	// Prefer the primary (non-inner) .class file for decompilers that auto-include inner classes.
 	primaryClass := classFiles[0]
 	for _, cf := range classFiles {
 		if !strings.Contains(filepath.Base(cf), "$") {
@@ -214,7 +207,6 @@ func decompileClassFile(kind javaDecompilerKind, decCmd, primaryClass string, al
 		return out, "javap", err
 
 	case decCustom:
-		// Support either a command with `{class}` placeholder or `<cmd> <class>`
 		var cmd *exec.Cmd
 		if strings.Contains(decCmd, "{class}") {
 			parts := strings.Fields(strings.ReplaceAll(decCmd, "{class}", primaryClass))
@@ -264,7 +256,6 @@ func readFirstJavaOutput(outDir string) ([]byte, error) {
 	return os.ReadFile(found)
 }
 
-// stripDecompilerBanner removes leading /* Decompiled with ... */ header comments added by decompilers.
 func stripDecompilerBanner(src []byte) []byte {
 	trimmed := bytes.TrimLeft(src, " \t\r\n")
 	for bytes.HasPrefix(trimmed, []byte("/*")) {
