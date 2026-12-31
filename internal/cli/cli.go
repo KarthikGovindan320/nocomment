@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/KarthikGovindan320/nocomment/internal/docs"
+	"github.com/KarthikGovindan320/nocomment/internal/roundtrip"
 	"github.com/KarthikGovindan320/nocomment/internal/stripper"
 	"github.com/KarthikGovindan320/nocomment/internal/walker"
 )
@@ -25,10 +26,17 @@ type parsedArgs struct {
 	langOverride     string
 	keepDocstrings   bool
 	keepDirectives   bool
-	stripShebangs    bool
-	preserveLines    bool
-	sanitizeUnicode  bool
-	keepPatterns     []string
+	stripShebangs      bool
+	preserveLines      bool
+	sanitizeUnicode    bool
+	roundTrip          bool
+	roundTripStrict    bool
+	roundTripLangs     string
+	roundTripStatus    bool
+	javaDecompiler     string
+	javaClasspath      string
+	decompileArtifacts bool
+	keepPatterns       []string
 	docsMode         string
 	docsDir          string
 	docGroups        string
@@ -66,6 +74,25 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		printLanguages(stdout)
 		return 0
 	}
+	if pa.roundTripStatus {
+		printRoundTripStatus(stdout, pa.javaDecompiler, pa.jsonOutput)
+		return 0
+	}
+
+	rtLangs, err := roundtrip.ParseLangFilter(pa.roundTripLangs)
+	if err != nil {
+		fmt.Fprintf(stderr, "nocomment: %v\n", err)
+		return 2
+	}
+	rtOpts := roundtrip.Options{
+		Enabled:        pa.roundTrip,
+		Strict:         pa.roundTripStrict,
+		Langs:          rtLangs,
+		JavaDecompiler: pa.javaDecompiler,
+		JavaClasspath:  pa.javaClasspath,
+		KeepDocstrings: pa.keepDocstrings,
+		StripShebangs:  pa.stripShebangs,
+	}
 
 	stripOpts := stripper.Options{
 		KeepDocstrings:  pa.keepDocstrings,
@@ -84,7 +111,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if pa.stdoutMode {
-		return runStdout(pa, stripOpts, stdin, stdout, stderr)
+		return runStdout(pa, stripOpts, rtOpts, stdin, stdout, stderr)
 	}
 
 	if len(pa.targets) == 0 {
@@ -95,6 +122,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Validate mutually exclusive write modes
 	if pa.inPlace && pa.outDir != "" {
 		fmt.Fprintln(stderr, "nocomment: --in-place and --out cannot be used together")
+		return 2
+	}
+	if pa.decompileArtifacts && pa.inPlace {
+		fmt.Fprintln(stderr, "nocomment: --decompile-artifacts cannot be used with --in-place (use --out <dir> or --dry-run)")
 		return 2
 	}
 	if pa.outDir != "" && len(pa.targets) > 1 {
@@ -138,19 +169,21 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	for _, target := range pa.targets {
 		rep, err := walker.Run(walker.Config{
-			Target:         target,
-			Mode:           mode,
-			OutDir:         pa.outDir,
-			DocsMode:       docsMode,
-			DocsDir:        pa.docsDir,
-			DocsClassifier: classifier,
-			PruneEmptyDirs: pa.pruneEmptyDirs,
-			UseGitignore:   !pa.noGitignore,
-			DefaultIgnores: !pa.noDefaultIgnores,
-			Includes:       pa.includes,
-			Excludes:       pa.excludes,
-			StripOpts:      stripOpts,
-			ShowDiff:       pa.showDiff,
+			Target:             target,
+			Mode:               mode,
+			OutDir:             pa.outDir,
+			DocsMode:           docsMode,
+			DocsDir:            pa.docsDir,
+			DocsClassifier:     classifier,
+			PruneEmptyDirs:     pa.pruneEmptyDirs,
+			UseGitignore:       !pa.noGitignore,
+			DefaultIgnores:     !pa.noDefaultIgnores,
+			Includes:           pa.includes,
+			Excludes:           pa.excludes,
+			StripOpts:          stripOpts,
+			RoundTrip:          rtOpts,
+			DecompileArtifacts: pa.decompileArtifacts,
+			ShowDiff:           pa.showDiff,
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "nocomment: %v\n", err)
@@ -185,7 +218,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runStdout(pa parsedArgs, opts stripper.Options, stdin io.Reader, stdout, stderr io.Writer) int {
+func runStdout(pa parsedArgs, opts stripper.Options, rtOpts roundtrip.Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	var data []byte
 	var err error
 	var filename string
@@ -229,6 +262,22 @@ func runStdout(pa parsedArgs, opts stripper.Options, stdin io.Reader, stdout, st
 		return 2
 	}
 
+	if rtOpts.Enabled {
+		rtRes, attempted, rtErr := roundtrip.Try(filename, lang.Name, data, rtOpts)
+		if attempted && rtErr == nil {
+			out := rtRes.Output
+			if opts.SanitizeUnicode {
+				out, _ = stripper.SanitizeUnicode(out)
+			}
+			_, _ = stdout.Write(out)
+			return 0
+		}
+		if attempted && rtErr != nil && rtOpts.Strict {
+			fmt.Fprintf(stderr, "nocomment: round-trip failed: %v\n", rtErr)
+			return 1
+		}
+	}
+
 	res := lang.Strip(data, opts)
 	_, _ = stdout.Write(res.Output)
 	return 0
@@ -251,15 +300,33 @@ func renderTextReport(w io.Writer, r *walker.Report, verbose, showDiff, implicit
 				if r.Mode == "dry-run" || r.Mode == "check" {
 					tag = "would strip"
 				}
-				fmt.Fprintf(w, "  %-12s %s (%s: %d comments", tag, e.Path, e.Language, e.CommentsRemoved)
-				if e.DocstringsRemoved > 0 {
-					fmt.Fprintf(w, ", %d docstrings", e.DocstringsRemoved)
+				if strings.HasPrefix(e.Method, "roundtrip:") {
+					fmt.Fprintf(w, "  %-12s %s (%s via %s", tag, e.Path, e.Language, e.Method)
+					if e.InvisibleCharsRemoved > 0 {
+						fmt.Fprintf(w, ", %d invisible chars", e.InvisibleCharsRemoved)
+					}
+					fmt.Fprintf(w, ", -%s)\n", formatBytes(e.BytesRemoved))
+				} else {
+					fmt.Fprintf(w, "  %-12s %s (%s: %d comments", tag, e.Path, e.Language, e.CommentsRemoved)
+					if e.DocstringsRemoved > 0 {
+						fmt.Fprintf(w, ", %d docstrings", e.DocstringsRemoved)
+					}
+					if e.InvisibleCharsRemoved > 0 {
+						fmt.Fprintf(w, ", %d invisible chars", e.InvisibleCharsRemoved)
+					}
+					fmt.Fprintf(w, ", -%s)", formatBytes(e.BytesRemoved))
+					if verbose && e.FallbackReason != "" {
+						fmt.Fprintf(w, " [fallback: %s]", e.FallbackReason)
+					}
+					fmt.Fprintln(w)
 				}
-				if e.InvisibleCharsRemoved > 0 {
-					fmt.Fprintf(w, ", %d invisible chars", e.InvisibleCharsRemoved)
-				}
-				fmt.Fprintf(w, ", -%s)\n", formatBytes(e.BytesRemoved))
 			}
+		case walker.ActionDecompiled:
+			tag := "decompile"
+			if r.Mode == "dry-run" || r.Mode == "check" {
+				tag = "would decomp"
+			}
+			fmt.Fprintf(w, "  %-12s %s (%s) -> %s\n", tag, e.Path, e.Method, e.Destination)
 		case walker.ActionDocRemove:
 			tag := "remove doc"
 			if r.Mode == "dry-run" || r.Mode == "check" {
@@ -295,12 +362,27 @@ func renderTextReport(w io.Writer, r *walker.Report, verbose, showDiff, implicit
 		}
 	}
 
-	fmt.Fprintf(w, "%s (%s): scanned %d files, %d modified (%d comments, %d docstrings",
-		prefix, r.Target, r.FilesScanned, r.FilesModified, r.CommentsRemoved, r.DocstringsRemoved)
-	if r.InvisibleCharsRemoved > 0 {
-		fmt.Fprintf(w, ", %d invisible chars", r.InvisibleCharsRemoved)
+	if r.FilesRoundTripped > 0 && r.CommentsRemoved == 0 && r.DocstringsRemoved == 0 {
+		fmt.Fprintf(w, "%s (%s): scanned %d files, %d modified (-%s",
+			prefix, r.Target, r.FilesScanned, r.FilesModified, formatBytes(r.BytesRemoved))
+		if r.InvisibleCharsRemoved > 0 {
+			fmt.Fprintf(w, ", %d invisible chars", r.InvisibleCharsRemoved)
+		}
+		fmt.Fprintf(w, "), %d round-tripped", r.FilesRoundTripped)
+	} else {
+		fmt.Fprintf(w, "%s (%s): scanned %d files, %d modified (%d comments, %d docstrings",
+			prefix, r.Target, r.FilesScanned, r.FilesModified, r.CommentsRemoved, r.DocstringsRemoved)
+		if r.InvisibleCharsRemoved > 0 {
+			fmt.Fprintf(w, ", %d invisible chars", r.InvisibleCharsRemoved)
+		}
+		fmt.Fprintf(w, ", -%s)", formatBytes(r.BytesRemoved))
+		if r.FilesRoundTripped > 0 {
+			fmt.Fprintf(w, ", %d round-tripped", r.FilesRoundTripped)
+		}
 	}
-	fmt.Fprintf(w, ", -%s)", formatBytes(r.BytesRemoved))
+	if r.ArtifactsDecompiled > 0 {
+		fmt.Fprintf(w, ", %d artifacts decompiled", r.ArtifactsDecompiled)
+	}
 	if r.DocsRemoved > 0 {
 		fmt.Fprintf(w, ", %d docs removed", r.DocsRemoved)
 	}
@@ -314,6 +396,25 @@ func renderTextReport(w io.Writer, r *walker.Report, verbose, showDiff, implicit
 
 	if implicitDryRun && r.HasChanges() {
 		fmt.Fprintln(w, "No files were modified. Re-run with -i/--in-place to edit in place, or -o/--out <dir> to write a clean copy.")
+	}
+}
+
+func printRoundTripStatus(w io.Writer, javaDecompiler string, asJSON bool) {
+	statuses := roundtrip.DetectBackends(javaDecompiler)
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(statuses)
+		return
+	}
+	fmt.Fprintln(w, "Round-trip compiler/AST backends:")
+	for _, st := range statuses {
+		badge := "missing"
+		if st.Ready {
+			badge = "ready"
+		}
+		fmt.Fprintf(w, "  %-8s [%-7s] %s\n", st.Language, badge, st.Backend)
+		fmt.Fprintf(w, "           %s\n", st.Detail)
 	}
 }
 
@@ -450,6 +551,50 @@ func parseFlags(args []string) (parsedArgs, error) {
 					return pa, err
 				}
 				pa.sanitizeUnicode = true
+			case "roundtrip", "compile-roundtrip":
+				if err := noVal(); err != nil {
+					return pa, err
+				}
+				pa.roundTrip = true
+			case "no-roundtrip":
+				if err := noVal(); err != nil {
+					return pa, err
+				}
+				pa.roundTrip = false
+			case "roundtrip-strict":
+				if err := noVal(); err != nil {
+					return pa, err
+				}
+				pa.roundTrip = true
+				pa.roundTripStrict = true
+			case "roundtrip-langs":
+				v, err := nextVal()
+				if err != nil {
+					return pa, err
+				}
+				pa.roundTripLangs = v
+			case "roundtrip-status":
+				if err := noVal(); err != nil {
+					return pa, err
+				}
+				pa.roundTripStatus = true
+			case "java-decompiler":
+				v, err := nextVal()
+				if err != nil {
+					return pa, err
+				}
+				pa.javaDecompiler = v
+			case "java-classpath":
+				v, err := nextVal()
+				if err != nil {
+					return pa, err
+				}
+				pa.javaClasspath = v
+			case "decompile-artifacts":
+				if err := noVal(); err != nil {
+					return pa, err
+				}
+				pa.decompileArtifacts = true
 			case "keep-pattern":
 				v, err := nextVal()
 				if err != nil {
@@ -606,6 +751,18 @@ Comment & Docstring Options:
       --preserve-lines       Keep original line numbers (replace comments with blank lines)
       --sanitize-unicode     Strip invisible Unicode tag/bidi/zero-width stego chars
       --lang <name>          Language override for --stdout / stdin (e.g. py, ts, rs, go)
+
+Compile / AST Round-Trip Mode (disabled by default):
+      --roundtrip            Reconstruct code via compiler/AST/bytecode round-trip
+                             (Go AST, Python AST, Java javac+decompiler, JS/TS esbuild/tsc)
+      --no-roundtrip         Explicitly disable round-trip mode (overrides --roundtrip)
+      --roundtrip-langs <l>  Restrict round-trip to languages: go,python,java,js,ts
+      --roundtrip-strict     Fail instead of falling back to static lexer if backend fails
+      --java-decompiler <c>  Java decompiler for .java/.class (cfr, vineflower, jadx, javap,
+                             or custom command / 'java -jar cfr.jar')
+      --java-classpath <cp>  Classpath (-cp) passed to javac during Java round-trip
+      --decompile-artifacts  Also decompile/disassemble .class and .pyc files (requires -o)
+      --roundtrip-status     Check which compiler/decompiler backends are installed locally
 
 Docs & Non-Code Files (.md, .pdf, agent rules, etc.):
       --docs <mode>          Action for doc files: keep (default), remove, move

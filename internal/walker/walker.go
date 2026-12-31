@@ -1,6 +1,7 @@
 package walker
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/KarthikGovindan320/nocomment/internal/diff"
 	"github.com/KarthikGovindan320/nocomment/internal/docs"
 	"github.com/KarthikGovindan320/nocomment/internal/ignore"
+	"github.com/KarthikGovindan320/nocomment/internal/roundtrip"
 	"github.com/KarthikGovindan320/nocomment/internal/stripper"
 )
 
@@ -24,37 +26,42 @@ const (
 )
 
 type Config struct {
-	Target          string
-	Mode            WriteMode
-	OutDir          string
-	DocsMode        docs.Mode
-	DocsDir         string
-	DocsClassifier  *docs.Classifier
-	PruneEmptyDirs  bool
-	UseGitignore    bool
-	DefaultIgnores  bool
-	Includes        []string
-	Excludes        []string
-	StripOpts       stripper.Options
-	ShowDiff        bool
+	Target             string
+	Mode               WriteMode
+	OutDir             string
+	DocsMode           docs.Mode
+	DocsDir            string
+	DocsClassifier     *docs.Classifier
+	PruneEmptyDirs     bool
+	UseGitignore       bool
+	DefaultIgnores     bool
+	Includes           []string
+	Excludes           []string
+	StripOpts          stripper.Options
+	RoundTrip          roundtrip.Options
+	DecompileArtifacts bool
+	ShowDiff           bool
 }
 
 type FileAction string
 
 const (
-	ActionModified  FileAction = "modified"
-	ActionUnchanged FileAction = "unchanged"
-	ActionDocRemove FileAction = "doc_removed"
-	ActionDocMove   FileAction = "doc_moved"
-	ActionDocKeep   FileAction = "doc_kept"
-	ActionCopied    FileAction = "copied"
-	ActionSkipped   FileAction = "skipped"
+	ActionModified   FileAction = "modified"
+	ActionUnchanged  FileAction = "unchanged"
+	ActionDocRemove  FileAction = "doc_removed"
+	ActionDocMove    FileAction = "doc_moved"
+	ActionDocKeep    FileAction = "doc_kept"
+	ActionDecompiled FileAction = "decompiled"
+	ActionCopied     FileAction = "copied"
+	ActionSkipped    FileAction = "skipped"
 )
 
 type FileEntry struct {
 	Path                  string     `json:"path"`
 	Action                FileAction `json:"action"`
 	Language              string     `json:"language,omitempty"`
+	Method                string     `json:"method,omitempty"`
+	FallbackReason        string     `json:"fallback_reason,omitempty"`
 	DocCategory           string     `json:"doc_category,omitempty"`
 	Destination           string     `json:"destination,omitempty"`
 	CommentsRemoved       int        `json:"comments_removed,omitempty"`
@@ -73,6 +80,8 @@ type Report struct {
 	DocsDir               string      `json:"docs_dir,omitempty"`
 	FilesScanned          int         `json:"files_scanned"`
 	FilesModified         int         `json:"files_modified"`
+	FilesRoundTripped     int         `json:"files_roundtripped,omitempty"`
+	ArtifactsDecompiled   int         `json:"artifacts_decompiled,omitempty"`
 	FilesUnchanged        int         `json:"files_unchanged"`
 	FilesSkipped          int         `json:"files_skipped"`
 	DocsMatched           int         `json:"docs_matched"`
@@ -88,7 +97,7 @@ type Report struct {
 }
 
 func (r *Report) HasChanges() bool {
-	return r.FilesModified > 0 || r.DocsRemoved > 0 || r.DocsMoved > 0
+	return r.FilesModified > 0 || r.DocsRemoved > 0 || r.DocsMoved > 0 || r.ArtifactsDecompiled > 0
 }
 
 func Run(cfg Config) (*Report, error) {
@@ -325,6 +334,48 @@ func processFile(
 		}
 	}
 
+	// 1b. Compiled bytecode artifact decompilation (.class, .pyc) when --decompile-artifacts is enabled.
+	if cfg.DecompileArtifacts {
+		if artKind, ok := roundtrip.IsCompiledArtifact(relPath); ok {
+			outBytes, suffix, backend, err := roundtrip.DecompileArtifact(srcAbs, artKind, cfg.RoundTrip)
+			if err != nil {
+				if cfg.RoundTrip.Strict {
+					return fmt.Errorf("decompile %q: %w", relSlash, err)
+				}
+				report.FilesSkipped++
+				report.Entries = append(report.Entries, FileEntry{
+					Path:       relSlash,
+					Action:     ActionSkipped,
+					SkipReason: err.Error(),
+				})
+				return nil
+			}
+			invis := 0
+			if cfg.StripOpts.SanitizeUnicode {
+				outBytes, invis = stripper.SanitizeUnicode(outBytes)
+			}
+			baseNoExt := strings.TrimSuffix(relPath, filepath.Ext(relPath))
+			outRel := baseNoExt + suffix
+			var dest string
+			if cfg.Mode == WriteOutDir {
+				dest = filepath.Join(outAbs, outRel)
+				if err := writeFilePreservePerm(dest, outBytes, 0o644); err != nil {
+					return fmt.Errorf("write decompiled %q: %w", dest, err)
+				}
+			}
+			report.ArtifactsDecompiled++
+			report.InvisibleCharsRemoved += invis
+			report.Entries = append(report.Entries, FileEntry{
+				Path:                  relSlash,
+				Action:                ActionDecompiled,
+				Method:                backend,
+				Destination:           filepath.ToSlash(outRel),
+				InvisibleCharsRemoved: invis,
+			})
+			return nil
+		}
+	}
+
 	// 2. Include filter check (applies to code files).
 	if !matcher.MatchesInclude(relSlash) {
 		if cfg.Mode == WriteOutDir {
@@ -400,8 +451,50 @@ func processFile(
 		return nil
 	}
 
-	// 5. Strip comments & docstrings.
-	res := lang.Strip(data, cfg.StripOpts)
+	// 5. Strip comments & docstrings (via compile/AST round-trip if enabled, otherwise static lexer).
+	var res stripper.Result
+	method := "static"
+	var fallbackReason string
+	usedRoundTrip := false
+
+	if cfg.RoundTrip.Enabled {
+		rtOpts := cfg.RoundTrip
+		rtOpts.KeepDocstrings = cfg.StripOpts.KeepDocstrings
+		rtOpts.StripShebangs = cfg.StripOpts.StripShebangs
+		rtRes, attempted, rtErr := roundtrip.Try(relPath, lang.Name, data, rtOpts)
+		if attempted && rtErr == nil {
+			out := rtRes.Output
+			invis := 0
+			if cfg.StripOpts.SanitizeUnicode {
+				out, invis = stripper.SanitizeUnicode(out)
+			}
+			bytesRemoved := len(data) - len(out)
+			if bytesRemoved < 0 {
+				bytesRemoved = 0
+			}
+			res = stripper.Result{
+				Output:                out,
+				InvisibleCharsRemoved: invis,
+				BytesRemoved:          bytesRemoved,
+				Changed:               !bytes.Equal(data, out),
+				Language:              lang.Name,
+			}
+			method = rtRes.Backend
+			usedRoundTrip = true
+		} else if attempted && rtErr != nil {
+			if cfg.RoundTrip.Strict {
+				return fmt.Errorf("round-trip %q (%s): %w", relSlash, lang.Name, rtErr)
+			}
+			fallbackReason = rtErr.Error()
+		}
+	}
+
+	if !usedRoundTrip {
+		res = lang.Strip(data, cfg.StripOpts)
+	} else {
+		report.FilesRoundTripped++
+	}
+
 	if !res.Changed {
 		report.FilesUnchanged++
 		if cfg.Mode == WriteOutDir {
@@ -410,9 +503,11 @@ func processFile(
 			}
 		}
 		report.Entries = append(report.Entries, FileEntry{
-			Path:     relSlash,
-			Action:   ActionUnchanged,
-			Language: lang.Name,
+			Path:           relSlash,
+			Action:         ActionUnchanged,
+			Language:       res.Language,
+			Method:         method,
+			FallbackReason: fallbackReason,
 		})
 		return nil
 	}
@@ -444,6 +539,8 @@ func processFile(
 		Path:                  relSlash,
 		Action:                ActionModified,
 		Language:              res.Language,
+		Method:                method,
+		FallbackReason:        fallbackReason,
 		CommentsRemoved:       res.CommentsRemoved,
 		DocstringsRemoved:     res.DocstringsRemoved,
 		InvisibleCharsRemoved: res.InvisibleCharsRemoved,

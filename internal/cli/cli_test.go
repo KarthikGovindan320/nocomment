@@ -64,7 +64,7 @@ func TestCLIStdoutPipeAndCheckMode(t *testing.T) {
 }
 
 func TestCLIHelpVersionLanguages(t *testing.T) {
-	for _, flag := range []string{"--help", "--version", "--languages"} {
+	for _, flag := range []string{"--help", "--version", "--languages", "--roundtrip-status"} {
 		var out, errBuf bytes.Buffer
 		if code := Run([]string{flag}, nil, &out, &errBuf); code != 0 {
 			t.Fatalf("%s exited %d: %s", flag, code, errBuf.String())
@@ -72,5 +72,53 @@ func TestCLIHelpVersionLanguages(t *testing.T) {
 		if out.Len() == 0 {
 			t.Fatalf("%s produced empty output", flag)
 		}
+	}
+}
+
+func TestCLIRoundTripToggleAndOverride(t *testing.T) {
+	dir := t.TempDir()
+	goPath := filepath.Join(dir, "main.go")
+	src := "// sneaky\npackage main\nfunc   main( )  { }\n"
+	if err := os.WriteFile(goPath, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Enabled with --roundtrip -> uses roundtrip:go-ast and canonicalizes whitespace
+	outRT := filepath.Join(t.TempDir(), "out-rt")
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"--roundtrip", "--json", "-o", outRT, dir}, nil, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("--roundtrip failed (code=%d): %s", code, stderr.String())
+	}
+	var rep walker.Report
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		t.Fatalf("bad JSON: %v", err)
+	}
+	if rep.FilesRoundTripped != 1 {
+		t.Fatalf("expected 1 round-tripped file, got %d", rep.FilesRoundTripped)
+	}
+	rtCode, _ := os.ReadFile(filepath.Join(outRT, "main.go"))
+	if !strings.Contains(string(rtCode), "func main() {}") {
+		t.Fatalf("expected canonical gofmt output in --roundtrip mode:\n%s", rtCode)
+	}
+
+	// Disabled with --roundtrip --no-roundtrip -> falls back to static lexer
+	outStatic := filepath.Join(t.TempDir(), "out-static")
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"--roundtrip", "--no-roundtrip", "--json", "-o", outStatic, dir}, nil, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("--no-roundtrip failed (code=%d): %s", code, stderr.String())
+	}
+	var rep2 walker.Report
+	if err := json.Unmarshal(stdout.Bytes(), &rep2); err != nil {
+		t.Fatalf("bad JSON: %v", err)
+	}
+	if rep2.FilesRoundTripped != 0 {
+		t.Fatalf("expected 0 round-tripped files with --no-roundtrip, got %d", rep2.FilesRoundTripped)
+	}
+	staticCode, _ := os.ReadFile(filepath.Join(outStatic, "main.go"))
+	if !strings.Contains(string(staticCode), "func   main( )  { }") {
+		t.Fatalf("expected static lexer to preserve original formatting:\n%s", staticCode)
 	}
 }

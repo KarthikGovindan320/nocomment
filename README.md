@@ -93,6 +93,42 @@ Run `nocomment --languages` for the complete list (**65+ languages & formats**, 
 - **Markup, Styles & Data:** HTML, XML, SVG, Vue, Svelte (including embedded `<script>` and `<style>`), CSS, SCSS, Less, GraphQL, Prisma, YAML, TOML, JSONC/JSON5, INI/Conf, Dotenv, LaTeX, Typst
 - **Infra, Query & Functional:** SQL (`$$...$$`), Dockerfile, Makefile, Justfile, CMake, Nix, Nginx/Apache, HCL/Terraform, Protobuf, Solidity, Move/Cairo, Haskell (`{- -}`), OCaml (`(* *)`), F# (`//` + `(* *)`), Lisp/Clojure/Scheme/Asm, Erlang, MATLAB
 
+## Compile / AST Round-Trip Mode (`--roundtrip`)
+
+By default, `nocomment` uses its fast, built-in static lexers (zero subprocesses, zero toolchains required).
+
+For even stronger canonicalization — stripping comments **plus** normalizing formatting/whitespace fingerprints (and in Java, stripping local variable names via bytecode) — enable **compile / AST round-trip mode** with `--roundtrip` (or disable/override it with `--no-roundtrip`):
+
+```bash
+# Check which compiler/AST/decompiler backends are installed locally
+nocomment --roundtrip-status
+
+# Reconstruct Go/Python/Java/JS/TS via compiler/AST round-trip into a clean copy
+nocomment ./some-repo -o ./some-repo-clean --roundtrip
+
+# Restrict round-trip to specific languages (static lexer used for everything else)
+nocomment ./some-repo -o ./some-repo-clean --roundtrip --roundtrip-langs go,python
+
+# Java bytecode round-trip (javac -g:none -proc:none -> decompiler)
+nocomment ./java-repo -o ./java-clean --roundtrip --java-decompiler cfr
+nocomment ./java-repo -o ./java-clean --roundtrip --java-decompiler "java -jar /path/to/cfr.jar"
+nocomment ./java-repo -o ./java-clean --roundtrip --java-decompiler javap
+
+# Also decompile/disassemble pre-compiled .class and .pyc artifacts in the target folder
+nocomment ./build-artifacts -o ./audit-out --decompile-artifacts
+
+# Fail loudly if a round-trip backend is missing or fails (no static fallback)
+nocomment ./some-repo -o ./some-repo-clean --roundtrip --roundtrip-strict
+```
+
+| Language | Round-Trip Backend | Safety Guarantees |
+|---|---|---|
+| **Go** | Built-in `go/parser` + `go/format` | Zero external tools, zero execution; strips all comments + `gofmt`-canonicalizes whitespace |
+| **Python** | `python3 -I` (`ast.parse` → docstring removal → `ast.unparse`) | Isolated mode (`-I`), pure AST transform, **never executes target code** |
+| **Java** | `javac -g:none -proc:none` + `vineflower` / `cfr` / `jadx` / `javap` / custom cmd | `-proc:none` blocks compile-time annotation processor execution; `-g:none` strips debug tables & local variable names |
+| **JS / TS** | `esbuild --legal-comments=none` or `node` + `typescript` (`ts.createPrinter`) | Pure syntax parse & print, zero execution |
+| **`.class` / `.pyc`** | `--decompile-artifacts` via Java decompiler/`javap` or Python `dis` (with docstring `co_consts` stripped) | Requires `-o/--out` or `--dry-run` (never writes generated files in place) |
+
 ## Directives & Escape Hatches
 
 - Line-1 shebangs (`#!/usr/bin/env python3`) are preserved by default; pass `--strip-shebangs` to remove them too.
